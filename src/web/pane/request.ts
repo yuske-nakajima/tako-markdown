@@ -27,6 +27,16 @@ export function reasonOf(error: unknown): string {
       return messages.tooLarge;
     case "unreadable":
       return messages.unreadable;
+    case "no-files":
+      return messages.noDocuments;
+    case "too-many":
+      return messages.tooMany;
+    case "not-absolute":
+      return messages.notAbsolute;
+    case "not-list":
+      return messages.notList;
+    case "picker":
+      return messages.pickerFailed;
     case "changed":
       return messages.taskChanged;
     default:

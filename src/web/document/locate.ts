@@ -26,10 +26,8 @@ interface TextIndex {
   at: Array<{ node: Text; offset: number }>;
 }
 
-/** 本文の文字を集める。スクリプトや隠した要素など、読む人に見えないものは除く。 */
-function indexText(document: Document): TextIndex {
-  const at: TextIndex["at"] = [];
-  let text = "";
+/** 本文のテキストノードを順に返す。スクリプトや隠した要素など、読む人に見えないものは除く。 */
+export function* visibleTexts(document: Document): Generator<Text> {
   const walker = document.createTreeWalker(
     document.body,
     NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
@@ -49,12 +47,19 @@ function indexText(document: Document): TextIndex {
         : NodeFilter.FILTER_SKIP;
     },
   );
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const { data } = node as Text;
+  for (let node = walker.nextNode(); node; node = walker.nextNode())
+    yield node as Text;
+}
+
+function indexText(document: Document): TextIndex {
+  const at: TextIndex["at"] = [];
+  let text = "";
+  for (const node of visibleTexts(document)) {
+    const { data } = node;
     for (let offset = 0; offset < data.length; offset += 1) {
       const character = data[offset] as string;
       if (/\s/.test(character)) continue;
-      at.push({ node: node as Text, offset });
+      at.push({ node, offset });
       text += character;
     }
   }
@@ -123,6 +128,16 @@ function rangeOf(part: Lined): Range {
   range.setStartAfter(part.before);
   if (part.after) range.setEndBefore(part.after);
   return range;
+}
+
+/** 元の文の行を含む、描いたもののうち最も後ろで始まるもの。行の印のない文書では null。 */
+export function blockAt(
+  document: Document,
+  line: number,
+): { line: number; range: Range } | null {
+  const lined = linedParts(document);
+  const block = lined.findLast((part) => part.line <= line) ?? lined[0];
+  return block ? { line: block.line, range: rangeOf(block) } : null;
 }
 
 function locateLines(

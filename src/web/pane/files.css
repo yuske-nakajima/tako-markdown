@@ -1,0 +1,339 @@
+svg[data-icon] {
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin: auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.4;
+}
+
+svg[data-icon="more"] {
+  stroke-width: 2.2;
+}
+
+:is(#find, #files) :is(input, textarea, button) {
+  box-sizing: border-box;
+  border: 1px solid var(--tako-color-border);
+  border-radius: var(--tako-radius-sm);
+  background: var(--tako-color-background);
+  color: inherit;
+  font: inherit;
+}
+
+:is(#find, #files) :is(button, input:not([type="checkbox"])) {
+  min-width: 32px;
+  min-height: 32px;
+}
+
+:is(#find, #files) button {
+  cursor: pointer;
+}
+
+#find:not([hidden]) {
+  display: flex;
+  gap: var(--tako-space-xs);
+  align-items: center;
+  padding: var(--tako-space-xs) var(--tako-space-sm);
+  border-bottom: 1px solid var(--tako-color-border);
+  background: var(--tako-color-surface);
+}
+
+#find input {
+  flex: 1;
+  min-width: 0;
+  padding: 0 var(--tako-space-sm);
+}
+
+#find .count {
+  min-width: 48px;
+  color: var(--tako-color-text-muted);
+  font-size: var(--tako-font-size-sm);
+  text-align: center;
+}
+
+/* 狭い画面では、一覧が文書を覆う */
+#files:not([hidden]) {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: var(--tako-space-sm);
+  box-sizing: border-box;
+  padding: var(--tako-space-sm);
+  background: var(--tako-color-surface);
+}
+
+#files [hidden] {
+  display: none;
+}
+
+#files .bar,
+#files .choosing:not([hidden]) {
+  display: flex;
+  gap: var(--tako-space-xs);
+}
+
+#files .choosing button {
+  flex: 1;
+}
+
+#files .tabs {
+  display: flex;
+}
+
+#files .tabs button {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border-radius: 0;
+  font-size: var(--tako-font-size-sm);
+  white-space: nowrap;
+}
+
+#files > input {
+  flex: none;
+  padding: 0 var(--tako-space-sm);
+}
+
+#files .unlisted:not([hidden]) {
+  display: flex;
+  gap: var(--tako-space-sm);
+  align-items: center;
+  padding-left: var(--tako-space-sm);
+  border: 1px dashed var(--tako-color-border);
+  border-radius: var(--tako-radius-sm);
+  font-size: var(--tako-font-size-sm);
+}
+
+#files .unlisted span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#files .unlisted button {
+  border: 0;
+  color: var(--tako-color-brand);
+  white-space: nowrap;
+}
+
+#files :is(.rows, .results) {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+#files .hint {
+  margin: var(--tako-space-sm);
+  color: var(--tako-color-text-muted);
+  font-size: var(--tako-font-size-sm);
+}
+
+#files .row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding-left: calc(var(--depth, 0) * 14px);
+  border-radius: var(--tako-radius-sm);
+}
+
+#files .row:hover {
+  background: var(--tako-color-background);
+}
+
+#files .row.dragged {
+  opacity: 0.4;
+}
+
+#files .row[data-drop]::before {
+  position: absolute;
+  top: -1px;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: var(--tako-color-brand);
+  content: "";
+}
+
+#files .row[data-drop="after"]::before {
+  top: auto;
+  bottom: -1px;
+}
+
+#files :is(.row, .results) button {
+  border-color: transparent;
+  background: none;
+}
+
+#files .open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--tako-space-xs) var(--tako-space-sm);
+  text-align: start;
+}
+
+#files .open.folder {
+  flex-direction: row;
+  gap: var(--tako-space-sm);
+  align-items: center;
+}
+
+#files .open strong {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#files .open[aria-current] {
+  box-shadow: inset 3px 0 0 var(--tako-color-brand);
+}
+
+#files .open[aria-current] strong {
+  color: var(--tako-color-brand);
+}
+
+#files .open small {
+  display: flex;
+  gap: var(--tako-space-sm);
+  min-width: 0;
+  overflow: hidden;
+  color: var(--tako-color-text-muted);
+  font-size: var(--tako-font-size-sm);
+  white-space: nowrap;
+}
+
+#files .open small span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#files .open small :is(.gone, .unread) {
+  color: var(--tako-color-danger);
+}
+
+#files .star[aria-pressed="true"] {
+  color: var(--tako-color-warning);
+}
+
+#files .star[aria-pressed="true"] svg {
+  fill: currentColor;
+}
+
+/* 触る画面ではいつも出し、マウスでは、使う行だけに出す */
+@media (hover: hover) {
+  #files
+    .row:not(:hover, :focus-within)
+    button:not(.open, [aria-pressed="true"]) {
+    opacity: 0;
+  }
+}
+
+#files .results section {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: var(--tako-space-sm);
+}
+
+#files .results .line {
+  display: flex;
+  gap: var(--tako-space-sm);
+  min-height: 24px;
+  padding: 2px var(--tako-space-sm);
+  font-size: var(--tako-font-size-sm);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+#files .results .line:hover {
+  background: var(--tako-color-background);
+}
+
+#files .results .line span:last-child {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+#files .results .number {
+  flex: none;
+  min-width: 28px;
+  color: var(--tako-color-text-muted);
+  text-align: end;
+}
+
+#files mark {
+  background: rgb(255 214 0 / 0.45);
+  color: inherit;
+}
+
+#files button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+#files button.danger {
+  border-color: var(--tako-color-danger);
+  color: var(--tako-color-danger);
+}
+
+#divider {
+  display: none;
+}
+
+#files .tabs button + button {
+  border-left: 0;
+}
+
+#files .tabs button:first-child {
+  border-radius: var(--tako-radius-sm) 0 0 var(--tako-radius-sm);
+}
+
+#files .tabs button:last-child {
+  border-radius: 0 var(--tako-radius-sm) var(--tako-radius-sm) 0;
+}
+
+#files .tabs button[aria-pressed="true"] {
+  background: var(--tako-color-brand);
+  color: var(--tako-color-on-brand);
+}
+
+@media (min-width: 720px) {
+  #files:not([hidden]) {
+    position: static;
+    flex: 0 1 var(--width, 260px);
+    min-width: 0;
+  }
+
+  #viewer {
+    min-width: 320px;
+  }
+
+  #divider:not([hidden]) {
+    z-index: 1;
+    display: block;
+    flex: 0 0 5px;
+    height: auto;
+    margin: 0 -2px;
+    border: 0;
+    background:
+      linear-gradient(var(--tako-color-border)) center / 1px 100% no-repeat;
+    cursor: col-resize;
+    touch-action: none;
+  }
+
+  #divider:is(:hover, :focus-visible, :active) {
+    background: var(--tako-color-brand);
+    outline: none;
+  }
+}

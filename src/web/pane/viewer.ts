@@ -1,6 +1,7 @@
 import type { PointingStyle, ThemeName } from "@yuske-nakajima/tako-plugin-kit";
 import type { Anchor } from "../../anchor.js";
 import {
+  type FindStep,
   isFromDocument,
   type Layout,
   type OpenedDocument,
@@ -49,6 +50,8 @@ export interface ViewerEvents {
   onOpenThread(id: string): void;
   /** 文章が見つかったコメントを、文書に出てくる順に受け取る。 */
   onThreadsPlaced(ids: string[]): void;
+  onFound(result: { current: number; total: number }): void;
+  onOpenFind(): void;
 }
 
 const after = (delay: number) =>
@@ -111,6 +114,16 @@ export class Viewer {
   showThread(id: string): void {
     if (this.#shown)
       this.#send(this.#shown, { type: "tako-markdown:show-thread", id });
+  }
+
+  /** 出している文書の中で、文字を探す。 */
+  find(query: string, to: FindStep): void {
+    const shown = this.#shown;
+    // 読めなかった文書では、探さない
+    void shown?.ready.then(
+      () => this.#send(shown, { type: "tako-markdown:find", query, to }),
+      () => {},
+    );
   }
 
   /** 出している文書が、目次を出せるか。 */
@@ -305,6 +318,12 @@ export class Viewer {
         break;
       case "tako-markdown:threads-placed":
         if (from === this.#shown) this.#events.onThreadsPlaced(message.ids);
+        break;
+      case "tako-markdown:found":
+        if (from === this.#shown) this.#events.onFound(message);
+        break;
+      case "tako-markdown:open-find":
+        if (navigator.userActivation.isActive) this.#events.onOpenFind();
         break;
       case "tako-markdown:close-toc":
         if (navigator.userActivation.isActive) this.#events.onCloseToc();

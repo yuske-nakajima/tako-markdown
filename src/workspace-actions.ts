@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { documentKey } from "./document-text.js";
 import { listFolder } from "./folder.js";
 import { hasPicker, pick } from "./picker.js";
 import { searchEntries } from "./search.js";
@@ -11,15 +12,12 @@ import {
   type WorkspaceStore,
 } from "./workspace-store.js";
 import {
+  type AddResult,
   type ListExchange,
   orderedFavorites,
   type SearchView,
   type WorkspacesView,
 } from "./workspaces.js";
-
-/** ファイルを足した結果。folder があれば、中のフォルダーも含めるかを選んでから足し直す。 */
-export type AddResult =
-  { folder: string } | { added: number; existing: number; skipped: string[] };
 
 type Body = Record<string, unknown>;
 
@@ -95,6 +93,7 @@ export class WorkspaceActions {
           path: entry.path,
           name: path.basename(entry.path),
           title: entry.title,
+          key: await documentKey(entry.path),
           favorite: entry.favorite === true,
           missing: !(await stat(entry.path).catch(() => null))?.isFile(),
         })),

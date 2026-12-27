@@ -10,6 +10,10 @@ import {
   type WorkspaceEntry,
 } from "./workspaces.js";
 
+/** 文の途中に書くタグ。前後の文字はつながって読める。 */
+const INLINE =
+  /^<\/?(?:a|abbr|b|bdi|bdo|cite|code|del|dfn|em|font|i|ins|kbd|mark|q|s|samp|small|span|strong|sub|sup|time|u|var|wbr)[\s/>]/i;
+
 /** タグと見えない部分を、行の数を変えずに除く。 */
 function visibleLines(html: string): string[] {
   const blank = (part: string) => part.replace(/[^\n]+/g, " ");
@@ -20,9 +24,11 @@ function visibleLines(html: string): string[] {
       blank,
     )
     .replace(/<!--[\s\S]*?-->/g, blank)
-    .replace(/<[^>]*>/g, (tag) => tag.replace(/[^\n]+/g, ""))
+    .replace(/<[^>]*>/g, (tag) =>
+      INLINE.test(tag) ? tag.replace(/[^\n]+/g, "") : blank(tag),
+    )
     .split("\n")
-    .map(decodeEntities);
+    .map((line) => decodeEntities(line).trimEnd());
 }
 
 function matcherOf(query: string): RegExp {

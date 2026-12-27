@@ -3,10 +3,15 @@ import {
   listenTakoPoint,
   type TakoPointRequest,
 } from "@yuske-nakajima/tako-plugin-kit";
-import type { Layout, OpenedDocument } from "../../messages.js";
+import type { OpenedDocument, PaneLayout } from "../../messages.js";
 import type { Place } from "../../place.js";
+import { isFindKey } from "../find-key.js";
 import { messages } from "../language.js";
 import { CommentsPanel } from "./comments.js";
+import { setUpDivider } from "./divider.js";
+import { icon } from "./dom.js";
+import { FilesPanel } from "./files.js";
+import { FindBar } from "./find-bar.js";
 import { reasonOf, request } from "./request.js";
 import { Viewer } from "./viewer.js";
 
@@ -17,10 +22,13 @@ interface Opened {
 
 const find = <T extends Element>(selector: string) =>
   document.querySelector<T>(selector) as T;
-const header = find<HTMLElement>("header");
 const select = find<HTMLSelectElement>("#documents");
 const tocButton = find<HTMLButtonElement>("#toc");
 const wideButton = find<HTMLButtonElement>("#wide");
+const listButton = find<HTMLButtonElement>("#list");
+const searchButton = find<HTMLButtonElement>("#search");
+const filesRoot = find<HTMLElement>("#files");
+const divider = find<HTMLElement>("#divider");
 const talkButton = find<HTMLButtonElement>("#talk");
 const empty = find<HTMLElement>("#empty");
 const notice = find<HTMLElement>("#notice");
@@ -47,7 +55,7 @@ async function refreshList(): Promise<void> {
   );
   if (viewer.document) select.value = viewer.document.id;
   select.title = viewer.document?.path ?? "";
-  header.hidden = documents.length === 0;
+  select.hidden = documents.length === 0;
   empty.hidden = documents.length > 0;
 }
 
@@ -113,18 +121,48 @@ async function point(
   }
 }
 
-let layout: Layout = { readable: true, toc: false };
+/** 一覧と文書を横に並べられる幅か。 */
+const roomy = window.matchMedia("(min-width: 720px)");
+/** 一覧と文書とコメントを横に並べられる幅か。 */
+const spacious = window.matchMedia("(min-width: 900px)");
 
-function applyLayout(next: Layout): void {
+let layout: PaneLayout = {
+  readable: true,
+  toc: false,
+  files: false,
+  filesWidth: 0,
+  view: "list",
+};
+
+function applyLayout(next: PaneLayout): void {
   layout = next;
-  viewer.setLayout(layout);
+  viewer.setLayout({ readable: layout.readable, toc: layout.toc });
   tocButton.setAttribute("aria-pressed", String(layout.toc));
   wideButton.setAttribute("aria-pressed", String(!layout.readable));
 }
 
-function changeLayout(change: Partial<Layout>): void {
+function changeLayout(change: Partial<PaneLayout>): void {
   applyLayout({ ...layout, ...change });
-  void request("/layout", layout).catch((error) => showNotice(reasonOf(error)));
+  void request("/layout", change).catch((error) => showNotice(reasonOf(error)));
+}
+
+function showFiles(open: boolean): void {
+  filesRoot.hidden = !open;
+  divider.hidden = !open;
+  listButton.setAttribute("aria-pressed", String(open));
+  if (open && !spacious.matches) comments.setOpen(false);
+}
+
+function toggleFiles(): void {
+  const open = filesRoot.hidden === true;
+  showFiles(open);
+  // 狭いときの開閉は、その場だけのものにする
+  if (roomy.matches) changeLayout({ files: open });
+}
+
+/** 一覧が文書を覆っていれば、閉じて文書を見せる。 */
+function revealDocument(): void {
+  if (!roomy.matches) showFiles(false);
 }
 
 async function saveTask(
@@ -155,12 +193,22 @@ const viewer = new Viewer(find<HTMLElement>("#viewer"), {
     wideButton.hidden = viewer.document?.kind !== "markdown";
     tocButton.hidden = !viewer.hasToc;
     talkButton.hidden = viewer.document === null;
+    searchButton.hidden = viewer.document === null;
+    files.setCurrent(viewer.document?.path ?? null);
+    findBar.refresh();
     refreshComments();
   },
   onComment: (anchor) => comments.start(anchor),
   onOpenThread: (id) => comments.openThread(id),
   onThreadsPlaced: (ids) => comments.setPlaced(ids),
+  onFound: (result) => findBar.setResult(result),
+  onOpenFind: () => findBar.open(),
 });
+const findBar = new FindBar(
+  find<HTMLElement>("#find"),
+  searchButton,
+  (query, to) => viewer.find(query, to),
+);
 const comments = new CommentsPanel(find<HTMLElement>("#comments"), talkButton, {
   document: () => viewer.document,
   setThreads: (threads, active) => viewer.setThreads(threads, active),
@@ -168,24 +216,70 @@ const comments = new CommentsPanel(find<HTMLElement>("#comments"), talkButton, {
   openFile: (path) => void openFile(path),
   openLink: openExternal,
   notice: showNotice,
-  onFiles: () => {},
+  onFiles: (commented) => files.setComments(commented),
+  onOpen: () => {
+    if (!spacious.matches) showFiles(false);
+  },
 });
+const files = new FilesPanel(filesRoot, {
+  openFile: (path) => {
+    revealDocument();
+    void openFile(path);
+  },
+  openResult: (path, query, lines) => {
+    revealDocument();
+    void openFile(path).then((opened) => {
+      if (opened) findBar.search(query, { lines });
+    });
+  },
+  download: (url) => openExternal(new URL(url, window.location.href).href),
+  notice: showNotice,
+  onView: (view) => changeLayout({ view }),
+});
+const setFilesWidth = setUpDivider(divider, filesRoot, (filesWidth) =>
+  changeLayout({ filesWidth }),
+);
+
+function refreshFiles(): void {
+  // 読めないときは、つながったときに読み直す
+  void files.refresh().catch(() => {});
+}
 
 function refreshComments(): void {
   // 読めないときは、つながったときに読み直す
   void comments.refresh().catch(() => {});
 }
 
-async function openFile(path: string): Promise<void> {
+/** @returns 開いて出したか */
+async function openFile(path: string): Promise<boolean> {
   try {
-    await display(() => request<Opened>("/open", { target: path }));
+    const target = JSON.stringify({ path });
+    return (await display(() => request<Opened>("/open", { target }))) !== null;
   } catch (error) {
+    // ファイルが消えていたら、一覧にも出す
+    refreshFiles();
     showNotice(reasonOf(error));
+    return false;
   }
 }
+
+listButton.append(icon("files"));
+searchButton.append(icon("find"));
+listButton.addEventListener("click", toggleFiles);
+window.addEventListener("keydown", (event) => {
+  if (!isFindKey(event) || !viewer.document) return;
+  event.preventDefault();
+  findBar.open();
+});
+roomy.addEventListener("change", () =>
+  showFiles(roomy.matches && layout.files),
+);
+divider.setAttribute("aria-label", messages.filesWidth);
 for (const [button, label] of [
   [tocButton, messages.toc],
   [wideButton, messages.wide],
+  [listButton, messages.files],
+  [searchButton, messages.find],
 ] as const) {
   button.title = label;
   button.setAttribute("aria-label", label);
@@ -232,6 +326,7 @@ function connect(): void {
     (event) => void showChange(JSON.parse(event.data)),
   );
   changes.addEventListener("comments", refreshComments);
+  changes.addEventListener("workspaces", refreshFiles);
   changes.addEventListener("error", () => {
     disconnected = true;
     showNotice(messages.disconnected);
@@ -240,6 +335,7 @@ function connect(): void {
     if (disconnected) showNotice("");
     disconnected = false;
     refreshComments();
+    refreshFiles();
     void request<OpenedDocument[]>("/documents").then((documents) => {
       const current = documents.find(({ id }) => id === viewer.document?.id);
       if (current) void showChange(current);
@@ -284,5 +380,12 @@ async function showRecent(): Promise<void> {
   }
   showNotice(reason);
 }
-await request<Layout>("/layout").then(applyLayout, () => {});
+await request<PaneLayout>("/layout").then(applyLayout, () => {});
+setFilesWidth(layout.filesWidth);
+files.setView(layout.view);
+await viewer.visible();
+showFiles(roomy.matches && layout.files);
+await files.refresh().catch((error) => showNotice(reasonOf(error)));
 await showRecent().catch((error) => showNotice(reasonOf(error)));
+// 何も開いていなければ、狭くても一覧から選べるようにする
+if (!viewer.document && !files.isEmpty) showFiles(true);

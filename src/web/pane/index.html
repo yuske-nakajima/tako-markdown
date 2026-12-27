@@ -5,22 +5,28 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Markdown</title>
     <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./files.css" />
+    <link rel="stylesheet" href="./dialog.css" />
   </head>
   <body>
-    <header hidden>
+    <header>
+      <button type="button" id="list" aria-pressed="false"></button>
       <select id="documents"></select>
+      <button type="button" id="search" aria-pressed="false" hidden></button>
       <button type="button" id="toc" aria-pressed="false" hidden>☰</button>
       <button type="button" id="wide" aria-pressed="false" hidden>↔</button>
       <button type="button" id="talk" aria-pressed="false" hidden></button>
     </header>
+    <search id="find" hidden></search>
+    <div id="content">
+      <nav id="files" hidden></nav>
+      <hr id="divider" tabindex="0" aria-orientation="vertical" aria-valuenow="0" hidden />
+      <main id="viewer"><p id="empty" hidden></p></main>
+      <aside id="comments" hidden></aside>
+    </div>
     <div id="notice" role="status" hidden>
       <p></p>
       <button type="button">×</button>
-    </div>
-    <div id="content">
-      <main id="viewer"></main>
-      <aside id="comments" hidden></aside>
-      <p id="empty" hidden></p>
     </div>
     <script type="module" src="./main.ts"></script>
   </body>

@@ -278,6 +278,15 @@ describe("検索", () => {
     expect(files[0]?.lines).toMatchObject([{ line: 5, text: "a <word>" }]);
   });
 
+  it("HTML の強調の前後はつなげ、隣の段落とはつなげない", async () => {
+    await store.add([
+      await write("a.html", "<p>one</p><p>w<b>or</b>d</p><p>two</p>"),
+    ]);
+    const { files } = await search("word");
+    expect(files[0]?.lines.map(({ text }) => text)).toEqual(["one  word  two"]);
+    expect((await search("oneword")).files).toEqual([]);
+  });
+
   it("名前だけが合うものも出し、読めないものは知らせる", async () => {
     await store.add([await write("plan.md", "x\n"), await write("b.md")]);
     await unlink(at("b.md"));

@@ -34,6 +34,7 @@ export interface CommentsHost {
   notice(text: string): void;
   /** コメントのある文書の一覧が変わったとき。 */
   onFiles(files: CommentedFile[]): void;
+  onOpen(): void;
 }
 
 /** スレッドの表示。書きかけの返信を残すため、更新のたびに作り直すのは中身だけにする。 */
@@ -126,6 +127,7 @@ export class CommentsPanel {
 
   setOpen(open: boolean): void {
     this.#root.hidden = !open;
+    if (open) this.#host.onOpen();
     if (!open) {
       this.#fresh.clear();
       this.#setActive(null);

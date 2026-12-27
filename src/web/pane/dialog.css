@@ -1,0 +1,117 @@
+dialog :is(input, textarea, button) {
+  box-sizing: border-box;
+  border: 1px solid var(--tako-color-border);
+  border-radius: var(--tako-radius-sm);
+  background: var(--tako-color-background);
+  color: inherit;
+  font: inherit;
+}
+
+dialog button,
+.menu button {
+  cursor: pointer;
+}
+
+.menu {
+  margin: 0;
+  padding: var(--tako-space-xs);
+  border: 1px solid var(--tako-color-border);
+  border-radius: var(--tako-radius-md);
+  background: var(--tako-color-background);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
+  color: inherit;
+}
+
+.menu button {
+  display: block;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 var(--tako-space-md);
+  border: 0;
+  border-radius: var(--tako-radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+dialog {
+  box-sizing: border-box;
+  width: min(480px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  padding: var(--tako-space-md);
+  overflow: auto;
+  border: 1px solid var(--tako-color-border);
+  border-radius: var(--tako-radius-md);
+  background: var(--tako-color-background);
+  color: inherit;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+
+dialog :is(form, label) {
+  display: grid;
+  gap: var(--tako-space-xs);
+}
+
+dialog form {
+  gap: var(--tako-space-md);
+}
+
+dialog p {
+  margin: 0;
+}
+
+dialog small {
+  color: var(--tako-color-text-muted);
+  font-size: var(--tako-font-size-sm);
+}
+
+dialog .path {
+  overflow-wrap: anywhere;
+}
+
+dialog :is(input, textarea) {
+  width: 100%;
+  min-height: 32px;
+  padding: var(--tako-space-xs) var(--tako-space-sm);
+}
+
+dialog textarea {
+  min-height: 64px;
+  resize: vertical;
+}
+
+dialog .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tako-space-xs);
+  justify-content: flex-end;
+}
+
+dialog .actions button {
+  min-height: 32px;
+  padding: 0 var(--tako-space-md);
+}
+
+dialog button.primary {
+  border-color: var(--tako-color-brand);
+  background: var(--tako-color-brand);
+  color: var(--tako-color-on-brand);
+}
+
+dialog button.danger {
+  border-color: var(--tako-color-danger);
+  color: var(--tako-color-danger);
+}
+
+.menu button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.menu button:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--tako-color-surface);
+}

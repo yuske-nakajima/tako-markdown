@@ -46,6 +46,8 @@ export interface ListedEntry {
   path: string;
   name: string;
   title: string;
+  /** コメントの path と照らす場所。シンボリックリンクを解いたもの。 */
+  key: string;
   favorite: boolean;
   /** ファイルが見つからないか。 */
   missing: boolean;
@@ -68,6 +70,10 @@ export interface WorkspacesView {
   /** ファイルを選ぶ OS の画面を出せるか。 */
   picker: boolean;
 }
+
+/** ファイルを足した結果。folder があれば、中のフォルダーも含めるかを選んでから足し直す。 */
+export type AddResult =
+  { folder: string } | { added: number; existing: number; skipped: string[] };
 
 /** 一覧の書き出しと読み込みに使う形。zatto が書き出したものも読める。 */
 export interface ListExchange {

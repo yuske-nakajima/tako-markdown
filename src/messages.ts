@@ -19,13 +19,12 @@ export interface Layout {
   toc: boolean;
 }
 
-/** 文書の中の検索で、次に移る一致。at の line は元の文の行、index は文書の中で何番目か。 */
+/**
+ * 文書の中の検索で移る先。first は読んでいる位置より後ろの最初の一致、stay は動かない。
+ * lines は、元の文の検索で選んだものまでの、一致の行。
+ */
 export type FindStep =
-  | "first"
-  | "next"
-  | "previous"
-  | { line: number; index: number }
-  | { index: number };
+  "first" | "next" | "previous" | "stay" | { lines: number[] };
 
 /** ペインの見せ方の設定。 */
 export interface PaneLayout extends Layout {
@@ -53,7 +52,6 @@ export type ToDocument =
   | {
       type: "tako-markdown:find";
       query: string;
-      /** first は、読んでいる位置より後ろの最初の一致。 */
       to: FindStep;
     }
   | {

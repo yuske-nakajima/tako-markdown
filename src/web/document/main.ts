@@ -4,11 +4,13 @@ import {
 } from "@yuske-nakajima/tako-plugin-kit";
 import type { FromDocument, ToDocument } from "../../messages.js";
 import type { Place } from "../../place.js";
+import { isFindKey } from "../find-key.js";
 import { messages } from "../language.js";
 import { hasSize, watchVisible } from "../visible.js";
 import { setUpCode } from "./code.js";
 import { setUpComments } from "./comments.js";
 import { setUpDiagrams } from "./diagrams.js";
+import { setUpFind } from "./find.js";
 import { setUpImages } from "./images.js";
 import { firstIndex, locate } from "./locate.js";
 import { setUpTasks } from "./tasks.js";
@@ -230,6 +232,17 @@ async function start(): Promise<void> {
     : null;
   if (isMarkdown) setUpCode(messages);
   const comments = setUpComments(messages, send);
+  const finder = setUpFind((range) => {
+    diagrams.close();
+    images?.close();
+    reveal(range);
+    savePosition();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || !isFindKey(event)) return;
+    event.preventDefault();
+    send({ type: "tako-markdown:open-find" });
+  });
 
   window.addEventListener("message", (event: MessageEvent) => {
     if (event.source !== window.parent) return;
@@ -251,6 +264,11 @@ async function start(): Promise<void> {
       tasks?.saved(message.revision);
     } else if (message?.type === "tako-markdown:threads") {
       comments.setThreads(message.threads, message.active);
+    } else if (message?.type === "tako-markdown:find") {
+      send({
+        type: "tako-markdown:found",
+        ...finder.find(message.query, message.to),
+      });
     } else if (message?.type === "tako-markdown:show-thread") {
       const range = comments.rangeOf(message.id);
       if (!range) return;
