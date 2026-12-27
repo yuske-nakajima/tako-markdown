@@ -37,6 +37,7 @@ function indexText(document: Document): TextIndex {
       // SVG の中の要素の名前は小文字で返る
       return SKIPPED.has(element.tagName.toUpperCase()) ||
         element.dataset?.takoHighlight !== undefined ||
+        element.dataset?.takoUi !== undefined ||
         !isDisplayed(element)
         ? NodeFilter.FILTER_REJECT
         : NodeFilter.FILTER_SKIP;

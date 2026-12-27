@@ -1,6 +1,7 @@
 import type { PointingStyle, ThemeName } from "@yuske-nakajima/tako-plugin-kit";
 import {
   isFromDocument,
+  type Layout,
   type OpenedDocument,
   type ToDocument,
 } from "../../messages.js";
@@ -18,6 +19,8 @@ interface Loaded {
   document: OpenedDocument;
   frame: HTMLIFrameElement;
   top: number;
+  /** 目次を出せるか。 */
+  toc: boolean;
   /** 枠の中が文書のままか。フォームの送信やスクリプトで、別のページへ移ることがある。 */
   intact: boolean;
   /** 枠の中のスクリプトが動き出すと終わる。文書を読めなかったときは、理由の code を持つ誤りになる。 */
@@ -28,6 +31,19 @@ interface Loaded {
   replace: () => void;
   /** 出し終わると終わる。読めなかったときは誤りになる。 */
   shown: Promise<void>;
+}
+
+/** 文書の中での操作のうち、ペインが受け持つもの。 */
+export interface ViewerEvents {
+  onLink(from: string, href: string): void;
+  onCloseToc(): void;
+  /** @returns 書き戻したあとの revision。書けなかったときは null */
+  onTask(
+    id: string,
+    task: { index: number; checked: boolean; revision: string },
+  ): Promise<string | null>;
+  /** 出している文書が変わったとき。 */
+  onShown(): void;
 }
 
 const after = (delay: number) =>
@@ -41,17 +57,15 @@ export class Viewer {
   #shown: Loaded | null = null;
   #loading: Loaded | null = null;
   #theme: ThemeName | null = null;
+  #layout: Layout | null = null;
   #nextId = 1;
   readonly #waiting = new Map<number, (found: boolean) => void>();
   readonly #container: HTMLElement;
-  readonly #onLink: (from: string, href: string) => void;
+  readonly #events: ViewerEvents;
 
-  constructor(
-    container: HTMLElement,
-    onLink: (from: string, href: string) => void,
-  ) {
+  constructor(container: HTMLElement, events: ViewerEvents) {
     this.#container = container;
-    this.#onLink = onLink;
+    this.#events = events;
     window.addEventListener("message", (event) => this.#receive(event));
   }
 
@@ -68,6 +82,17 @@ export class Viewer {
     this.#theme = theme;
     for (const loaded of [this.#shown, this.#loading])
       if (loaded) this.#send(loaded, { type: "tako-markdown:theme", theme });
+  }
+
+  setLayout(layout: Layout): void {
+    this.#layout = layout;
+    for (const loaded of [this.#shown, this.#loading])
+      if (loaded) this.#send(loaded, { type: "tako-markdown:layout", layout });
+  }
+
+  /** 出している文書が、目次を出せるか。 */
+  get hasToc(): boolean {
+    return this.#shown?.toc ?? false;
   }
 
   /**
@@ -100,6 +125,7 @@ export class Viewer {
       document,
       frame,
       top,
+      toc: false,
       intact: true,
       ready,
       markReady,
@@ -157,6 +183,7 @@ export class Viewer {
     // 読み込みの途中で明暗が変わっていても合わせる
     if (this.#theme)
       this.#send(loaded, { type: "tako-markdown:theme", theme: this.#theme });
+    this.#events.onShown();
   }
 
   /** 枠の 2 回目の読み込みで、文書が別のページへ移ったことを知る。 */
@@ -225,7 +252,14 @@ export class Viewer {
     const message = event.data;
     switch (message.type) {
       case "tako-markdown:ready":
+        from.toc = message.toc;
+        if (this.#layout)
+          this.#send(from, {
+            type: "tako-markdown:layout",
+            layout: this.#layout,
+          });
         from.markReady();
+        this.#events.onShown();
         break;
       case "tako-markdown:failed":
         from.markFailed(message.code);
@@ -236,7 +270,27 @@ export class Viewer {
       case "tako-markdown:link":
         // 文書のスクリプトも同じ知らせを送れるので、利用者が押した直後だけ受ける
         if (navigator.userActivation.isActive)
-          this.#onLink(from.document.id, message.href);
+          this.#events.onLink(from.document.id, message.href);
+        break;
+      case "tako-markdown:close-toc":
+        if (navigator.userActivation.isActive) this.#events.onCloseToc();
+        break;
+      case "tako-markdown:task":
+        // HTML の文書のスクリプトから、ファイルを変えさせない
+        if (
+          from.document.kind === "markdown" &&
+          navigator.userActivation.isActive
+        )
+          void this.#events
+            .onTask(from.document.id, message)
+            .then((revision) =>
+              this.#send(from, { type: "tako-markdown:task-saved", revision }),
+            );
+        else
+          this.#send(from, {
+            type: "tako-markdown:task-saved",
+            revision: null,
+          });
         break;
       case "tako-markdown:placed":
         this.#waiting.get(message.id)?.(message.found);

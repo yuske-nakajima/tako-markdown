@@ -5,9 +5,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { type ThemeName, themeCss } from "@yuske-nakajima/tako-plugin-kit";
 import { DocumentError, type Documents, documentKind } from "./documents.js";
-import { escapeHtml, plainText, renderMarkdown } from "./markdown.js";
+import { escapeHtml } from "./html.js";
+import { isLayout, type LayoutFile } from "./layout.js";
+import { plainText, renderMarkdown } from "./markdown.js";
 import type { OpenedDocument } from "./messages.js";
 import { type Place, parseTarget } from "./place.js";
+import { revisionOf, writeTask } from "./tasks.js";
 
 /** tako の画面だけに、枠に入れることを許す。 */
 const FRAME_ANCESTORS = "frame-ancestors http://127.0.0.1:* http://localhost:*";
@@ -165,7 +168,7 @@ function markdownPage(
   theme: ThemeName | null,
   origin: string,
 ): string {
-  const { html, hasDiagram } = renderMarkdown(source);
+  const { html, hasDiagram, hasTasks } = renderMarkdown(source);
   const lines = source.split(/\r\n|\r|\n/).length;
   return `<!doctype html>
 <html${theme ? ` data-tako-theme="${theme}"` : ""}>
@@ -177,7 +180,7 @@ function markdownPage(
 <link rel="stylesheet" href="${origin}/assets/document.css">
 </head>
 <body>
-<article class="markdown" data-lines="${lines}">
+<article class="markdown" data-lines="${lines}"${hasTasks ? ` data-revision="${revisionOf(source)}"` : ""}>
 ${html}</article>
 ${hasDiagram ? `<script defer src="${origin}/assets/diagram.js"></script>\n` : ""}${documentScript(origin)}
 </body>
@@ -188,6 +191,7 @@ ${hasDiagram ? `<script defer src="${origin}/assets/diagram.js"></script>\n` : "
 export function createHandler(
   documents: Documents,
   web: WebFiles,
+  layout: LayoutFile,
 ): (request: IncomingMessage, response: ServerResponse) => Promise<void> {
   const openPlace = async (file: string, place: Place) => ({
     document: await documents.open(file),
@@ -232,6 +236,36 @@ export function createHandler(
       if (error instanceof DocumentError) throw error;
       throw new RequestError(400, "invalid", "リンクを読めません");
     }
+  };
+
+  /** チェックの印を書き戻す。文書を変える操作はこれだけで、開いている Markdown に限る。 */
+  const saveTask = async ({
+    id,
+    index,
+    checked,
+    revision,
+  }: Record<string, unknown>) => {
+    const document = typeof id === "string" ? documents.get(id) : null;
+    if (
+      document?.kind !== "markdown" ||
+      !Number.isInteger(index) ||
+      typeof checked !== "boolean" ||
+      typeof revision !== "string"
+    )
+      throw new RequestError(400, "invalid", "チェックを変えられません");
+    const saved = await writeTask(
+      document.path,
+      index as number,
+      checked,
+      revision,
+    );
+    if (saved === null)
+      throw new RequestError(
+        409,
+        "changed",
+        "表示したあとにファイルが変わりました",
+      );
+    return { revision: saved };
   };
 
   const sendFile = async (
@@ -351,6 +385,14 @@ export function createHandler(
         return sendJson(response, 200, await openTarget(body.target));
       if (url.pathname === "/open-link")
         return sendJson(response, 200, await openLink(body.from, body.href));
+      if (url.pathname === "/layout") {
+        if (!isLayout(body))
+          throw new RequestError(400, "invalid", "見せ方の設定を読めません");
+        await layout.save(body);
+        return sendJson(response, 200, {});
+      }
+      if (url.pathname === "/task")
+        return sendJson(response, 200, await saveTask(body));
     } else if (request.method === "GET") {
       if (url.pathname === "/pane") {
         response
@@ -364,6 +406,8 @@ export function createHandler(
       }
       if (url.pathname === "/documents")
         return sendJson(response, 200, documents.list());
+      if (url.pathname === "/layout")
+        return sendJson(response, 200, await layout.read());
       if (url.pathname === "/changes") return sendChanges(response);
       const asset = root === "assets" ? web.assets.get(id) : undefined;
       if (asset && segments.length === 2) {

@@ -6,8 +6,12 @@ import type { FromDocument, ToDocument } from "../../messages.js";
 import type { Place } from "../../place.js";
 import { messages } from "../language.js";
 import { hasSize, watchVisible } from "../visible.js";
+import { setUpCode } from "./code.js";
 import { setUpDiagrams } from "./diagrams.js";
+import { setUpImages } from "./images.js";
 import { firstIndex, locate } from "./locate.js";
+import { setUpTasks } from "./tasks.js";
+import { setUpToc } from "./toc.js";
 import "./style.css";
 
 const HIGHLIGHT_MS = 4000;
@@ -139,7 +143,7 @@ function nextSized(range: Range): Range | null {
     (element) => range.comparePoint(element, 0) > 0,
   );
   const isSized = (element: Element) =>
-    !element.closest("[data-tako-highlight]") &&
+    !element.closest("[data-tako-highlight], [data-tako-ui]") &&
     hasArea(element.getBoundingClientRect());
   const found =
     elements.slice(next).find(isSized) ??
@@ -212,6 +216,18 @@ async function start(): Promise<void> {
   installHighlightStyle();
   document.addEventListener("click", onClick);
   const diagrams = setUpDiagrams(messages);
+  const isMarkdown = document.querySelector("article[data-lines]") !== null;
+  // HTML の文書は自分の作りを持つので、Markdown だけに足す
+  const images = isMarkdown ? setUpImages(messages) : null;
+  const tasks = isMarkdown ? setUpTasks(send) : null;
+  const toc = isMarkdown
+    ? setUpToc({
+        labels: messages,
+        onMove: savePosition,
+        onClose: () => send({ type: "tako-markdown:close-toc" }),
+      })
+    : null;
+  if (isMarkdown) setUpCode(messages);
 
   window.addEventListener("message", (event: MessageEvent) => {
     if (event.source !== window.parent) return;
@@ -219,16 +235,22 @@ async function start(): Promise<void> {
     if (message?.type === "tako-markdown:theme") {
       const root = document.documentElement;
       // HTML の文書は自分の色を持つので、Markdown だけを合わせる
-      if (
-        !document.querySelector("article[data-lines]") ||
-        root.dataset.takoTheme === message.theme
-      )
-        return;
+      if (!isMarkdown || root.dataset.takoTheme === message.theme) return;
       root.dataset.takoTheme = message.theme;
       void diagrams.draw();
+    } else if (message?.type === "tako-markdown:layout") {
+      if (!isMarkdown) return;
+      document.documentElement.toggleAttribute(
+        "data-wide",
+        !message.layout.readable,
+      );
+      toc?.setOpen(message.layout.toc);
+    } else if (message?.type === "tako-markdown:task-saved") {
+      tasks?.saved(message.revision);
     } else if (message?.type === "tako-markdown:place") {
       // 大きくした図は、文書を覆っている
       diagrams.close();
+      images?.close();
       const range = moveTo(message.place);
       // 出た直後だと、このあとに元の位置へ戻されるので、移った先を覚える
       if (range) savePosition();
@@ -249,7 +271,7 @@ async function start(): Promise<void> {
   if (top > 0) window.scrollTo({ top, behavior: "instant" });
   savePosition();
   keepPosition();
-  send({ type: "tako-markdown:ready" });
+  send({ type: "tako-markdown:ready", toc: toc?.available ?? false });
 }
 
 void start();

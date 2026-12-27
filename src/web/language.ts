@@ -12,6 +12,16 @@ const JAPANESE = {
   disconnected: "プラグインのサーバーにつながりません。つなぎ直しています。",
   expand: "図を大きくする",
   close: "図を閉じる",
+  enlargeImage: "画像を大きくする",
+  closeImage: "画像を閉じる",
+  copy: "コピー",
+  copied: "コピーしました",
+  copyFailed: "コピーできません",
+  toc: "目次",
+  closeToc: "目次を閉じる",
+  wide: "幅いっぱいに広げる",
+  taskChanged:
+    "表示したあとにファイルが変わったので、チェックを保存しませんでした。",
 };
 
 const ENGLISH: typeof JAPANESE = {
@@ -27,6 +37,16 @@ const ENGLISH: typeof JAPANESE = {
   disconnected: "Lost the connection to the plugin's server. Reconnecting.",
   expand: "Enlarge the diagram",
   close: "Close the diagram",
+  enlargeImage: "Enlarge the image",
+  closeImage: "Close the image",
+  copy: "Copy",
+  copied: "Copied",
+  copyFailed: "Could not copy",
+  toc: "Contents",
+  closeToc: "Close the contents",
+  wide: "Use the full width",
+  taskChanged:
+    "The file changed after it was shown, so the check was not saved.",
 };
 
 /** ブラウザーの言語に合わせた文言。 */

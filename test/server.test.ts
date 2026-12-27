@@ -1,5 +1,12 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { chmod, mkdir, rename, symlink, writeFile } from "node:fs/promises";
+import { mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import {
+  chmod,
+  mkdir,
+  readFile,
+  rename,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { createServer, request as httpRequest, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
@@ -7,6 +14,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Documents, MAX_DOCUMENT_BYTES } from "../src/documents.js";
 import { createHandler } from "../src/handler.js";
+import { LayoutFile } from "../src/layout.js";
 import type { OpenedDocument } from "../src/messages.js";
 
 let root: string;
@@ -29,10 +37,14 @@ beforeEach(async () => {
     path.join(root, "docs/link.png"),
   );
   documents = new Documents();
-  const handle = createHandler(documents, {
-    pane: "<title>pane</title>",
-    assets: new Map([["document.js", Buffer.from("script")]]),
-  });
+  const handle = createHandler(
+    documents,
+    {
+      pane: "<title>pane</title>",
+      assets: new Map([["document.js", Buffer.from("script")]]),
+    },
+    new LayoutFile(path.join(root, "data/layout.json")),
+  );
   server = createServer((request, response) => void handle(request, response));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -431,4 +443,74 @@ describe("変更の知らせ", () => {
       expect((await changed).kind).toBe("markdown");
     },
   );
+});
+
+describe("チェックの書き戻し", () => {
+  const source = "# T\n\n- [ ] a\n- [x] b\n\n```\n- [ ] コード\n```\n";
+  const revisionOf = async (id: string) => {
+    const html = await (await fetch(`${origin}/doc/${id}/plan.md`)).text();
+    return /data-revision="(\w+)"/.exec(html)?.[1];
+  };
+
+  it("印だけを変え、続けて変えられる revision を返す", async () => {
+    const file = path.join(root, "docs/plan.md");
+    await writeFile(file, source);
+    await chmod(file, 0o640);
+    const { body } = await open("docs/plan.md");
+    const { id } = body.document;
+    const revision = await revisionOf(id);
+    const first = await post("/task", {
+      id,
+      index: 0,
+      checked: true,
+      revision,
+    });
+    expect(first.status).toBe(200);
+    const second = await post("/task", {
+      id,
+      index: 1,
+      checked: false,
+      revision: (await first.json()).revision,
+    });
+    expect(second.status).toBe(200);
+    expect(await readFile(file, "utf8")).toBe(
+      source.replace("[ ] a", "[x] a").replace("[x] b", "[ ] b"),
+    );
+    expect(statSync(file).mode & 0o777).toBe(0o640);
+  });
+
+  it("表示したあとに変わったファイルと、HTML には書かない", async () => {
+    const file = path.join(root, "docs/plan.md");
+    await writeFile(file, source);
+    const { body } = await open("docs/plan.md");
+    const { id } = body.document;
+    const revision = await revisionOf(id);
+    await writeFile(file, `${source}追記\n`);
+    const stale = await post("/task", {
+      id,
+      index: 0,
+      checked: true,
+      revision,
+    });
+    expect(stale.status).toBe(409);
+    expect(await readFile(file, "utf8")).toBe(`${source}追記\n`);
+    const page = (await open("docs/page.html")).body.document.id;
+    const html = await post("/task", {
+      id: page,
+      index: 0,
+      checked: true,
+      revision,
+    });
+    expect(html.status).toBe(400);
+  });
+});
+
+it("見せ方の設定を保存し、形の違うものは断る", async () => {
+  const read = async () => (await fetch(`${origin}/layout`)).json();
+  expect(await read()).toEqual({ readable: true, toc: false });
+  expect((await post("/layout", { readable: false, toc: true })).status).toBe(
+    200,
+  );
+  expect(await read()).toEqual({ readable: false, toc: true });
+  expect((await post("/layout", { readable: 1 })).status).toBe(400);
 });

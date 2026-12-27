@@ -3,7 +3,7 @@ import {
   listenTakoPoint,
   type TakoPointRequest,
 } from "@yuske-nakajima/tako-plugin-kit";
-import type { OpenedDocument } from "../../messages.js";
+import type { Layout, OpenedDocument } from "../../messages.js";
 import type { Place } from "../../place.js";
 import { messages } from "../language.js";
 import { Viewer } from "./viewer.js";
@@ -17,6 +17,8 @@ const find = <T extends Element>(selector: string) =>
   document.querySelector<T>(selector) as T;
 const header = find<HTMLElement>("header");
 const select = find<HTMLSelectElement>("#documents");
+const tocButton = find<HTMLButtonElement>("#toc");
+const wideButton = find<HTMLButtonElement>("#wide");
 const empty = find<HTMLElement>("#empty");
 const notice = find<HTMLElement>("#notice");
 const noticeText = find<HTMLElement>("#notice p");
@@ -57,6 +59,8 @@ function reasonOf(error: unknown): string {
       return messages.tooLarge;
     case "unreadable":
       return messages.unreadable;
+    case "changed":
+      return messages.taskChanged;
     default:
       return messages.failed;
   }
@@ -135,9 +139,59 @@ async function point(
   }
 }
 
-const viewer = new Viewer(
-  find<HTMLElement>("#viewer"),
-  (from, href) => void openLink(from, href),
+let layout: Layout = { readable: true, toc: false };
+
+function applyLayout(next: Layout): void {
+  layout = next;
+  viewer.setLayout(layout);
+  tocButton.setAttribute("aria-pressed", String(layout.toc));
+  wideButton.setAttribute("aria-pressed", String(!layout.readable));
+}
+
+function changeLayout(change: Partial<Layout>): void {
+  applyLayout({ ...layout, ...change });
+  void request("/layout", layout).catch((error) => showNotice(reasonOf(error)));
+}
+
+async function saveTask(
+  id: string,
+  task: { index: number; checked: boolean; revision: string },
+): Promise<string | null> {
+  try {
+    const { index, checked, revision } = task;
+    const saved = await request<{ revision: string }>("/task", {
+      id,
+      index,
+      checked,
+      revision,
+    });
+    return saved.revision;
+  } catch (error) {
+    showNotice(reasonOf(error));
+    return null;
+  }
+}
+
+const viewer = new Viewer(find<HTMLElement>("#viewer"), {
+  onLink: (from, href) => void openLink(from, href),
+  onCloseToc: () => changeLayout({ toc: false }),
+  onTask: saveTask,
+  onShown: () => {
+    // 幅と目次を変えられるのは、このプラグインが描く Markdown だけ
+    wideButton.hidden = viewer.document?.kind !== "markdown";
+    tocButton.hidden = !viewer.hasToc;
+  },
+});
+for (const [button, label] of [
+  [tocButton, messages.toc],
+  [wideButton, messages.wide],
+] as const) {
+  button.title = label;
+  button.setAttribute("aria-label", label);
+}
+tocButton.addEventListener("click", () => changeLayout({ toc: !layout.toc }));
+wideButton.addEventListener("click", () =>
+  changeLayout({ readable: !layout.readable }),
 );
 
 document.documentElement.lang = messages.empty.startsWith("No") ? "en" : "ja";
@@ -227,4 +281,5 @@ async function showRecent(): Promise<void> {
   }
   showNotice(reason);
 }
+await request<Layout>("/layout").then(applyLayout, () => {});
 await showRecent().catch((error) => showNotice(reasonOf(error)));

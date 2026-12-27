@@ -1,6 +1,7 @@
 {
   "contract": 1,
-  "access": "read",
+  "access": "write",
+  "data": true,
   "server": {
     "command": "npx",
     "args": [

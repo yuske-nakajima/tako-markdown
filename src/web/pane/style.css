@@ -10,14 +10,33 @@ body {
   line-height: var(--tako-line-height-normal);
 }
 
-header {
+header:not([hidden]) {
+  display: flex;
+  gap: var(--tako-space-xs);
   padding: var(--tako-space-sm);
   border-bottom: 1px solid var(--tako-color-border);
 }
 
+header button {
+  min-width: 32px;
+  min-height: 32px;
+  border: 1px solid var(--tako-color-border);
+  border-radius: var(--tako-radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+header button[aria-pressed="true"] {
+  border-color: var(--tako-color-brand);
+  color: var(--tako-color-brand);
+}
+
 select {
   box-sizing: border-box;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   min-height: 32px;
   padding: 0 var(--tako-space-sm);
   border: 1px solid var(--tako-color-border);

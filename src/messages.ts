@@ -11,9 +11,19 @@ export interface OpenedDocument {
   version: string;
 }
 
+/** どの Markdown にも同じように使う、見せ方の設定。 */
+export interface Layout {
+  /** 文の幅を広げず、読みやすい幅に収めるか。 */
+  readable: boolean;
+  toc: boolean;
+}
+
 /** ペインから、文書の枠の中へ送るもの。 */
 export type ToDocument =
   | { type: "tako-markdown:theme"; theme: ThemeName }
+  | { type: "tako-markdown:layout"; layout: Layout }
+  /** 書き戻したあとの revision。書けなかったときは null。 */
+  | { type: "tako-markdown:task-saved"; revision: string | null }
   | {
       type: "tako-markdown:place";
       id: number;
@@ -28,7 +38,14 @@ export type ToDocument =
 
 /** 文書の枠の中から、ペインへ送るもの。文書は信頼できないので、受け取る側で形を確かめる。 */
 export type FromDocument =
-  | { type: "tako-markdown:ready" }
+  | { type: "tako-markdown:ready"; toc: boolean }
+  | { type: "tako-markdown:close-toc" }
+  | {
+      type: "tako-markdown:task";
+      index: number;
+      checked: boolean;
+      revision: string;
+    }
   | { type: "tako-markdown:failed"; code: string }
   | { type: "tako-markdown:scroll"; top: number }
   | { type: "tako-markdown:link"; href: string }
@@ -39,7 +56,15 @@ export function isFromDocument(value: unknown): value is FromDocument {
   const message = value as Record<string, unknown>;
   switch (message.type) {
     case "tako-markdown:ready":
+      return typeof message.toc === "boolean";
+    case "tako-markdown:close-toc":
       return true;
+    case "tako-markdown:task":
+      return (
+        Number.isInteger(message.index) &&
+        typeof message.checked === "boolean" &&
+        typeof message.revision === "string"
+      );
     case "tako-markdown:failed":
       return typeof message.code === "string";
     case "tako-markdown:scroll":

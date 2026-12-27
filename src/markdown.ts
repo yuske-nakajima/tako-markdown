@@ -1,4 +1,7 @@
 import { Lexer, Parser, Renderer, type Token, type Tokens } from "marked";
+import { codeTokens } from "./code-tokens.js";
+import { escapeHtml, visibleText } from "./html.js";
+import { findTasks } from "./tasks.js";
 
 /** 元の文の行を付ける要素。どれも、描いた結果が 1 つの開始タグで始まる。 */
 const LINED = [
@@ -11,15 +14,6 @@ const LINED = [
   "paragraph",
   "table",
 ] as const;
-
-export function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
 
 const countLines = (raw: string) => raw.split("\n").length - 1;
 
@@ -61,17 +55,6 @@ function createSlugger(): (text: string) => string {
   };
 }
 
-/** 描いた HTML から、読む人に見える文字だけを取り出す。 */
-function visibleText(html: string): string {
-  return html
-    .replace(/<[^>]*>/g, "")
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&quot;", '"')
-    .replaceAll("&#39;", "'")
-    .replaceAll("&amp;", "&");
-}
-
 /**
  * Markdown を HTML にする。ブロックには元の文の行を data-line で、見出しには id を付ける。
  * 埋め込まれた HTML はそのまま残すので、オリジンとスクリプトを持たない枠の中だけで表示すること。
@@ -79,6 +62,8 @@ function visibleText(html: string): string {
 export function renderMarkdown(source: string): {
   html: string;
   hasDiagram: boolean;
+  /** チェックの印を書き戻せるか。描いた数と元の文の印の数が違うときは false。 */
+  hasTasks: boolean;
 } {
   // 先頭の BOM が残ると、最初のブロックが見出しや表と読まれない
   const tokens = new Lexer({ gfm: true }).lex(source.replace(/^\uFEFF/, ""));
@@ -90,10 +75,22 @@ export function renderMarkdown(source: string): {
   const renderer = new Renderer();
   const code = renderer.code;
   renderer.code = function (token) {
-    if (token.lang?.trim().toLowerCase() !== "mermaid")
-      return code.call(this, token);
+    if (token.lang?.trim().toLowerCase() !== "mermaid") {
+      const tokens = codeTokens(token.text, token.lang);
+      const html = code.call(this, token);
+      return tokens
+        ? html.replace("<code", `<code data-tokens="${tokens}"`)
+        : html;
+    }
     hasDiagram = true;
     return `<pre class="diagram">${escapeHtml(token.text)}</pre>\n`;
+  };
+  let tasks = 0;
+  renderer.checkbox = ({ checked }) => {
+    const index = tasks;
+    tasks += 1;
+    // 書き戻せるときだけ、枠の中のスクリプトが disabled を外す
+    return `<input type="checkbox" data-task="${index}" disabled${checked ? " checked" : ""}> `;
   };
   renderer.heading = function ({ tokens: inline, depth }) {
     const content = this.parser.parseInline(inline);
@@ -122,9 +119,11 @@ export function renderMarkdown(source: string): {
         : html.replace(/^<([a-z][a-z0-9]*)/, `<$1 data-line="${line}"`);
     };
   }
+  const content = new Parser({ gfm: true, renderer }).parse(tokens);
   return {
-    html: new Parser({ gfm: true, renderer }).parse(tokens),
+    html: content,
     hasDiagram,
+    hasTasks: tasks > 0 && tasks === findTasks(source).length,
   };
 }
 
