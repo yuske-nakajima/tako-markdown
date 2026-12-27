@@ -5,7 +5,7 @@ import {
   type McpUiHostContext,
 } from "@modelcontextprotocol/ext-apps";
 
-const app = new App({ name: "tako-example", version: "1.0.0" });
+const app = new App({ name: "tako-markdown", version: "1.0.0" });
 
 function applyContext({ theme, styles }: Partial<McpUiHostContext>) {
   if (theme) applyDocumentTheme(theme);

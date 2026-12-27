@@ -12,6 +12,6 @@ const COMMANDS: Record<string, () => Promise<void>> = {
 const command = COMMANDS[process.argv[2] ?? ""];
 if (command) await command();
 else {
-  console.error("使い方: tako-example <server | mcp>");
+  console.error("使い方: tako-markdown <server | mcp>");
   process.exitCode = 2;
 }

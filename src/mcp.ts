@@ -3,11 +3,11 @@ import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
 import { readPage, VERSION } from "./package-info.js";
 
-const MESSAGE_URI = "ui://example/message.html";
+const MESSAGE_URI = "ui://markdown/message.html";
 const MESSAGE_MIME_TYPE = "text/html;profile=mcp-app";
 
 export function createMcpServer(): McpServer {
-  const server = new McpServer({ name: "tako-example", version: VERSION });
+  const server = new McpServer({ name: "tako-markdown", version: VERSION });
 
   server.registerTool(
     "show_message",

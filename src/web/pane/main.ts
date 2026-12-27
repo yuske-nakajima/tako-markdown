@@ -1,31 +1,230 @@
 import {
   listenTakoInit,
   listenTakoPoint,
-  showTakoHighlight,
+  type TakoPointRequest,
 } from "@yuske-nakajima/tako-plugin-kit";
+import type { OpenedDocument } from "../../messages.js";
+import type { Place } from "../../place.js";
+import { messages } from "../language.js";
+import { Viewer } from "./viewer.js";
 
-// 指し示せる対象は section の id。変えたら skills/example/SKILL.md も合わせる
-function findTarget(target: string): HTMLElement | null {
-  return document.querySelector<HTMLElement>(
-    `section[id="${CSS.escape(target)}"]`,
-  );
+interface Opened {
+  document: OpenedDocument;
+  place: Place;
 }
 
-listenTakoInit(({ sessionId }) => {
-  const output = document.querySelector("#session-id");
-  if (output) output.textContent = sessionId ?? "No session is open.";
+const find = <T extends Element>(selector: string) =>
+  document.querySelector<T>(selector) as T;
+const header = find<HTMLElement>("header");
+const select = find<HTMLSelectElement>("#documents");
+const empty = find<HTMLElement>("#empty");
+const notice = find<HTMLElement>("#notice");
+const noticeText = find<HTMLElement>("#notice p");
+const dismiss = find<HTMLButtonElement>("#notice button");
+
+let reducedMotion = false;
+/** 後から始めた操作が、先の操作の遅れた結果に上書きされないようにする番号。 */
+let latest = 0;
+
+function showNotice(text: string): void {
+  noticeText.textContent = text;
+  notice.hidden = text === "";
+}
+
+async function request<T>(path: string, body?: unknown): Promise<T> {
+  const response = await fetch(path, {
+    ...(body === undefined
+      ? {}
+      : {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+  });
+  const value = await response.json();
+  if (!response.ok)
+    throw Object.assign(new Error(value.message), { code: value.code });
+  return value as T;
+}
+
+function reasonOf(error: unknown): string {
+  switch ((error as { code?: string }).code) {
+    case "not-found":
+      return messages.notFound;
+    case "unsupported":
+      return messages.unsupported;
+    case "too-large":
+      return messages.tooLarge;
+    case "unreadable":
+      return messages.unreadable;
+    default:
+      return messages.failed;
+  }
+}
+
+async function refreshList(): Promise<void> {
+  const documents = await request<OpenedDocument[]>("/documents");
+  select.replaceChildren(
+    ...documents.map(({ id, name, path }) => {
+      const option = new Option(`${name} — ${path}`, id);
+      option.title = path;
+      return option;
+    }),
+  );
+  if (viewer.document) select.value = viewer.document.id;
+  select.title = viewer.document?.path ?? "";
+  header.hidden = documents.length === 0;
+  empty.hidden = documents.length > 0;
+}
+
+/** 文書を開いて出す。より新しい操作が始まっていたら、何もせず false を返す。 */
+async function display(open: () => Promise<Opened>): Promise<Opened | null> {
+  latest += 1;
+  const current = latest;
+  const opened = await open();
+  await viewer.visible();
+  if (current !== latest) return null;
+  await viewer.show(opened.document);
+  if (current !== latest) return null;
+  showNotice("");
+  await refreshList();
+  return opened;
+}
+
+async function openLink(from: string, href: string): Promise<void> {
+  if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(href) && !/^file:/i.test(href)) {
+    const url = href.startsWith("//") ? `https:${href}` : href;
+    // tako の枠が新しいタブを許していないと開けないので、写せるようリンクを出す
+    const opened = /^https?:/i.test(url) ? window.open(url, "_blank") : null;
+    if (opened) opened.opener = null;
+    else showNotice(`${messages.link} ${url}`);
+    return;
+  }
+  try {
+    const opened = await display(() =>
+      request<Opened>("/open-link", { from, href }),
+    );
+    if (opened?.place.fragment)
+      await viewer
+        .place(opened.document, opened.place, null)
+        .catch(() => false);
+  } catch (error) {
+    showNotice(reasonOf(error));
+  }
+}
+
+async function point(
+  { target, style, message }: TakoPointRequest,
+  highlights: boolean,
+): Promise<boolean> {
+  try {
+    const opened = await display(() => request<Opened>("/open", { target }));
+    if (!opened) return false;
+    return await viewer.place(
+      opened.document,
+      opened.place,
+      highlights ? { style, message, reducedMotion } : null,
+    );
+  } catch (error) {
+    // code があるのは、ファイルを開けない理由がわかっているとき。
+    // ほかは場所の有無がわからないので、返事をせず、画面が答えないことを tako に伝えさせる
+    if ((error as { code?: string }).code === undefined)
+      return new Promise(() => {});
+    showNotice(reasonOf(error));
+    return false;
+  }
+}
+
+const viewer = new Viewer(
+  find<HTMLElement>("#viewer"),
+  (from, href) => void openLink(from, href),
+);
+
+document.documentElement.lang = messages.empty.startsWith("No") ? "en" : "ja";
+empty.textContent = messages.empty;
+select.setAttribute("aria-label", messages.documents);
+dismiss.setAttribute("aria-label", messages.dismiss);
+dismiss.title = messages.dismiss;
+dismiss.addEventListener("click", () => showNotice(""));
+select.addEventListener("change", () => {
+  const { value } = select;
+  void display(async () => {
+    const chosen = (await request<OpenedDocument[]>("/documents")).find(
+      ({ id }) => id === value,
+    );
+    if (!chosen) throw new Error("選んだ文書はもう開いていません");
+    return request<Opened>("/open", { target: chosen.path });
+  }).catch((error) => {
+    showNotice(reasonOf(error));
+    void refreshList();
+  });
 });
 
-listenTakoPoint({
-  "example.navigate": ({ target }) => {
-    const element = findTarget(target);
-    element?.scrollIntoView({ block: "center" });
-    return element !== null;
-  },
-  "example.highlight": ({ target, style, message }) => {
-    const element = findTarget(target);
-    if (!element) return false;
-    showTakoHighlight(element, { style, message });
-    return true;
-  },
+async function showChange(changed: OpenedDocument): Promise<void> {
+  await viewer.visible();
+  if (viewer.document?.id !== changed.id) return;
+  await viewer.show(changed).catch((error) => showNotice(reasonOf(error)));
+}
+
+let changes: EventSource | null = null;
+let disconnected = false;
+
+/** 変更の知らせを受け取る。つながるまでの間の変更は、一覧から拾う。 */
+function connect(): void {
+  changes = new EventSource("/changes");
+  changes.addEventListener(
+    "message",
+    (event) => void showChange(JSON.parse(event.data)),
+  );
+  changes.addEventListener("error", () => {
+    disconnected = true;
+    showNotice(messages.disconnected);
+  });
+  changes.addEventListener("open", () => {
+    if (disconnected) showNotice("");
+    disconnected = false;
+    void request<OpenedDocument[]>("/documents").then((documents) => {
+      const current = documents.find(({ id }) => id === viewer.document?.id);
+      if (current) void showChange(current);
+    });
+  });
+}
+
+// 同じサーバーへの接続はブラウザー全体で 6 本までなので、裏のタブでは切っておく
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    changes?.close();
+    changes = null;
+  } else if (!changes) connect();
 });
+if (!document.hidden) connect();
+
+listenTakoInit((init) => {
+  reducedMotion = init.reducedMotion;
+  viewer.setTheme(init.theme);
+});
+// 宣言の method の名前。変えたら .tako-plugin/plugin.json も合わせる
+listenTakoPoint({
+  "markdown.navigate": (request) => point(request, false),
+  "markdown.highlight": (request) => point(request, true),
+});
+
+/** 最後に開いた文書を出す。消えていたら、その前に開いた文書を試す。 */
+async function showRecent(): Promise<void> {
+  await refreshList();
+  let attempts = 0;
+  let reason = "";
+  for (const { path } of await request<OpenedDocument[]>("/documents")) {
+    // 待つ間に、利用者か Claude が別の文書を開いた
+    if (latest !== attempts) return;
+    attempts += 1;
+    try {
+      await display(() => request<Opened>("/open", { target: path }));
+      return;
+    } catch (error) {
+      reason ||= reasonOf(error);
+    }
+  }
+  showNotice(reason);
+}
+await showRecent().catch((error) => showNotice(reasonOf(error)));
