@@ -17,6 +17,7 @@ import {
 } from "./comments.js";
 import { documentKey } from "./document-text.js";
 import { DocumentError, type Documents, documentKind } from "./documents.js";
+import { declaredEncoding } from "./encoding.js";
 import { escapeHtml } from "./html.js";
 import type { LayoutFile } from "./layout.js";
 import { plainText, renderMarkdown } from "./markdown.js";
@@ -66,15 +67,6 @@ const CONTENT_TYPES: Record<string, string> = {
 
 /** オリジンを持たない文書が、許しがないと使えない種類。モジュール、crossorigin のスタイル、フォント。 */
 const SHARED_TYPE = /^(?:text\/javascript|text\/css|font\/)/;
-
-/** HTML が文字コードを自分で示しているか。示していれば、ブラウザーの読み方に任せる。 */
-function declaresEncoding(html: Buffer): boolean {
-  const head = html.subarray(0, 1024);
-  return (
-    /^(?:\xef\xbb\xbf|\xff\xfe|\xfe\xff)/.test(head.toString("latin1")) ||
-    /<meta[^>]*charset\s*=/i.test(head.toString("latin1"))
-  );
-}
 
 /** DOCTYPE の直後の位置。なければ、BOM の直後の位置。 */
 function afterDoctype(html: string): number {
@@ -478,9 +470,11 @@ export function createHandler({
       response
         .writeHead(200, {
           ...headers,
-          "content-type": declaresEncoding(source)
-            ? "text/html"
-            : "text/html; charset=utf-8",
+          // 文書が示していれば、ブラウザーの読み方に任せる
+          "content-type":
+            declaredEncoding(source) === null
+              ? "text/html; charset=utf-8"
+              : "text/html",
         })
         .end(insertTag(source, documentScript(origin)));
       return;

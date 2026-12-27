@@ -4,6 +4,7 @@ import path from "node:path";
 import { keepBackup } from "./backups.js";
 import { readTitle } from "./document-text.js";
 import { documentKind } from "./documents.js";
+import { expandHome } from "./home.js";
 import { SharedFile } from "./shared-file.js";
 import {
   orderedFavorites,
@@ -291,7 +292,9 @@ export class WorkspaceStore {
     // 紐づけたあとにリンクの先が変わっても外せるよう、書かれたままの場所も外す
     const unlinked = new Set([
       ...removed,
-      ...(change.removeDirectories ?? []).map((item) => path.resolve(item)),
+      ...(change.removeDirectories ?? []).map((item) =>
+        path.resolve(expandHome(item)),
+      ),
     ]);
     return this.#update((data) => {
       const workspace = findWorkspace(data, id);
@@ -329,14 +332,19 @@ export class WorkspaceStore {
 
   /**
    * ファイルを一覧の後ろに足す。すでにあるものは、そのまま残す。
-   * @param to workspace を省くと、紐づけたディレクトリー、作業ディレクトリー、選んでいるものの順に行き先を決める
+   * @param to workspace を省くと、紐づけたディレクトリー、作業ディレクトリー、選んでいるものの順に行き先を決める。
+   * limit は 1 度に足せる数。書き出した一覧を読むときは、書き出しに上限がないので null にする
    */
   async add(
     files: string[],
-    to: { workspace?: string; workingDirectory?: string } = {},
+    to: {
+      workspace?: string;
+      workingDirectory?: string;
+      limit?: null;
+    } = {},
   ): Promise<Addition> {
     const requested = [...new Set(files.map((file) => path.resolve(file)))];
-    if (requested.length > WORKSPACE_LIMITS.added)
+    if (to.limit !== null && requested.length > WORKSPACE_LIMITS.added)
       throw new WorkspaceError(
         `Add at most ${WORKSPACE_LIMITS.added} files at once.`,
         "too-many",
@@ -462,7 +470,7 @@ export class WorkspaceStore {
   /** 選んでいるワークスペースの一覧を、files だけにする。すでにあるものは、お気に入りも残す。 */
   async replace(files: string[], workspace: string): Promise<Addition> {
     const before = findWorkspace(await this.read(), workspace).entries;
-    const added = await this.add(files, { workspace });
+    const added = await this.add(files, { workspace, limit: null });
     const kept = added.files.flatMap(({ entry }) => (entry ? [entry.id] : []));
     if (kept.length === 0)
       throw new WorkspaceError("None of the files can be opened.", "no-files");
@@ -510,9 +518,13 @@ export class WorkspaceStore {
 }
 
 async function canonicalDirectories(directories: string[]): Promise<string[]> {
-  if (!directories.every((directory) => path.isAbsolute(directory)))
-    throw new WorkspaceError("Directories need absolute paths.");
-  return Promise.all(directories.map(canonical));
+  const expanded = directories.map(expandHome);
+  if (!expanded.every((directory) => path.isAbsolute(directory)))
+    throw new WorkspaceError(
+      "Directories need absolute paths.",
+      "not-absolute",
+    );
+  return Promise.all(expanded.map(canonical));
 }
 
 /** 行き先を決められなかったディレクトリーのうち、提案する時期のもの。提案したことを data に残す。 */

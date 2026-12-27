@@ -218,6 +218,9 @@ importers:
       '@yuske-nakajima/tako-plugin-kit':
         specifier: 0.6.0
         version: 0.6.0
+      entities:
+        specifier: 9.0.0
+        version: 9.0.0
       highlight.js:
         specifier: 11.12.0
         version: 11.12.0

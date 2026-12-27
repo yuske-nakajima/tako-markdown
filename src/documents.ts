@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { constants, type FSWatcher, watch } from "node:fs";
 import { access, realpath, stat } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
+import { expandHome } from "./home.js";
 import type { OpenedDocument } from "./messages.js";
 
 /** 書き込みの途中を読まないよう、変更の知らせがやむまで待つ時間。 */
@@ -104,9 +104,7 @@ export class Documents {
 
   /** @throws DocumentError 文書として開けないとき */
   async open(file: string): Promise<OpenedDocument> {
-    const expanded = file.startsWith("~/")
-      ? path.join(os.homedir(), file.slice(2))
-      : file;
+    const expanded = expandHome(file);
     if (!path.isAbsolute(expanded))
       throw new DocumentError(
         "not-absolute",

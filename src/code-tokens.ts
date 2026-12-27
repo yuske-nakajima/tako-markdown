@@ -69,9 +69,7 @@ export function codeTokens(code: string, info: string | undefined): string {
       const color = SCOPES[scope];
       stack.push(color === undefined ? (stack.at(-1) ?? null) : color);
     } else {
-      // highlight.js は &#x27; を使うが、visibleText が読むのは &#39;
-      const end =
-        offset + visibleText(part.replaceAll("&#x27;", "&#39;")).length;
+      const end = offset + visibleText(part).length;
       const color = stack.at(-1);
       if (color) tokens.push(`${color}:${offset}:${end}`);
       offset = end;

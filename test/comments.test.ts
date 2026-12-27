@@ -1,11 +1,13 @@
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, utimesSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { reviewRequest } from "../src/agent.js";
 import { anchorAt, locateAnchor } from "../src/anchor.js";
 import { CommentStore } from "../src/comment-store.js";
-import { followReview } from "../src/review.js";
+import { followReview, separateArguments } from "../src/review.js";
 import { SharedFile } from "../src/shared-file.js";
 
 let root: string;
@@ -85,6 +87,38 @@ describe("共有するファイル", () => {
 });
 
 describe("review コマンド", () => {
+  it("- で始まる返事と引用を、オプションと取り違えない", () => {
+    expect(
+      separateArguments(["reply", "id", "- 直した", "--quote", "- [ ] a"]),
+    ).toEqual(["--quote=- [ ] a", "--", "reply", "id", "- 直した"]);
+    expect(separateArguments(["a.md", "--once", "--bad"])).toEqual([
+      "--once",
+      "--bad",
+      "--",
+      "a.md",
+    ]);
+    expect(separateArguments(["reply", "id", "--", "--once"])).toEqual([
+      "--",
+      "reply",
+      "id",
+      "--once",
+    ]);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "依頼のコマンドは、名前の中の記号をシェルに読ませない",
+    () => {
+      const name = "/work/a $(echo x) `echo y` $1 'b'.md";
+      const command = reviewRequest(name)
+        .split("\n")
+        .find((line) => line.includes(" review '"));
+      const quoted = command?.slice(command.indexOf(" review ") + 8);
+      expect(
+        execFileSync("sh", ["-c", `printf %s ${quoted}`], { encoding: "utf8" }),
+      ).toBe(name);
+    },
+  );
+
   type Reports = Parameters<Parameters<typeof followReview>[2]["print"]>[0];
 
   it("返事のないコメントと、続くコメント、外れた文章、終わりを知らせる", async () => {

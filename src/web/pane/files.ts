@@ -662,28 +662,35 @@ export class FilesPanel {
     const guide = element("textarea");
     guide.maxLength = WORKSPACE_LIMITS.guide;
     guide.value = data.guide;
-    const answer = await ask(
-      messages.editWorkspace,
-      [
-        field(messages.workspaceName, name),
-        field(messages.description, description, messages.descriptionHint),
-        field(messages.directories, directories, messages.directoriesHint),
-        field(messages.guide, guide, messages.guideHint),
-      ],
-      [{ value: "save", label: messages.save, kind: "primary" }],
-    );
-    if (!answer) return;
-    const saved = await this.#run("describe", {
-      workspace: workspace.id,
-      name: name.value,
-      description: description.value,
-      directories: directories.value
-        .split("\n")
-        .map((line) => line.trim())
-        .filter(Boolean),
-    });
-    if (saved && guide.value !== data.guide)
-      await this.#run("guide", { guide: guide.value });
+    // 断られたときは、書いたものを残して開き直す
+    for (;;) {
+      const answer = await ask(
+        messages.editWorkspace,
+        [
+          field(messages.workspaceName, name),
+          field(messages.description, description, messages.descriptionHint),
+          field(messages.directories, directories, messages.directoriesHint),
+          field(messages.guide, guide, messages.guideHint),
+        ],
+        [{ value: "save", label: messages.save, kind: "primary" }],
+      );
+      if (!answer) return;
+      const saved = await this.#run("describe", {
+        workspace: workspace.id,
+        name: name.value,
+        description: description.value,
+        directories: directories.value
+          .split("\n")
+          .map((line) => line.trim())
+          .filter(Boolean),
+      });
+      if (
+        saved &&
+        (guide.value === data.guide ||
+          (await this.#run("guide", { guide: guide.value })))
+      )
+        return;
+    }
   }
 
   async #deleteWorkspace(): Promise<void> {

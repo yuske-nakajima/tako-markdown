@@ -10,12 +10,14 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { locateAnchor } from "../src/anchor.js";
 import { BACKUP_LIMIT } from "../src/backups.js";
 import { CommentStore } from "../src/comment-store.js";
+import { anchorForQuote, readDocumentText } from "../src/document-text.js";
 import { searchEntries } from "../src/search.js";
 import { WorkspaceActions } from "../src/workspace-actions.js";
 import { WorkspaceStore } from "../src/workspace-store.js";
-import { SEARCH_LIMITS } from "../src/workspaces.js";
+import { SEARCH_LIMITS, WORKSPACE_LIMITS } from "../src/workspaces.js";
 
 let root: string;
 let data: string;
@@ -186,6 +188,21 @@ describe("ワークスペース", () => {
   });
 });
 
+it("紐づけるディレクトリーは ~/ でも書け、絶対パスでなければ理由を付けて断る", async () => {
+  const describe = (directory: string) =>
+    actions.run("describe", {
+      workspace: "default",
+      directories: [directory],
+    });
+  await describe("~/tako-markdown-test");
+  expect((await store.read()).workspaces[0]?.directories?.[0]).toMatch(
+    /^[^~].*tako-markdown-test$/,
+  );
+  await expect(describe("docs")).rejects.toMatchObject({
+    code: "not-absolute",
+  });
+});
+
 describe("フォルダーと読み込み", () => {
   it("フォルダーは、範囲を聞いてから足す", async () => {
     await write("docs/b.md");
@@ -245,6 +262,23 @@ describe("フォルダーと読み込み", () => {
       actions.run("import", { workspace, list: [] }),
     ).rejects.toMatchObject({ code: "not-list" });
   });
+});
+
+it("1 度に足せる数を超える一覧も、書き出したものなら読み込む", async () => {
+  const files = Array.from({ length: WORKSPACE_LIMITS.added }, (_, index) => ({
+    path: at(`gone-${index}.md`),
+  }));
+  const list = {
+    format: "tako-markdown-list",
+    version: 1,
+    entries: [...files, { path: await write("a.md") }],
+  };
+  for (const replace of [false, true])
+    await actions.run("import", { workspace: "default", list, replace });
+  expect(await names()).toEqual(["a.md"]);
+  await expect(
+    store.add(list.entries.map((entry) => entry.path)),
+  ).rejects.toMatchObject({ code: "too-many" });
 });
 
 describe("検索", () => {
@@ -309,5 +343,36 @@ describe("検索", () => {
     expect(line?.text.slice(range?.start, range?.end)).toBe("word");
     expect(files[1]?.matches).toBe(SEARCH_LIMITS.fileMatches);
     expect(truncated).toBe(true);
+  });
+
+  it("1 行に上限を超えて一致するファイルも、上限までを出す", async () => {
+    await store.add([
+      await write("a.md", "word ".repeat(SEARCH_LIMITS.fileMatches + 1)),
+    ]);
+    const { files, truncated } = await search("word");
+    expect(files[0]?.matches).toBe(SEARCH_LIMITS.fileMatches);
+    expect(truncated).toBe(true);
+  });
+
+  it("HTML が示した文字コードと、文字参照を読む", async () => {
+    // Shift_JIS の「日本」
+    const word = Buffer.from([0x93, 0xfa, 0x96, 0x7b]);
+    const file = at("sjis.html");
+    await writeFile(
+      file,
+      Buffer.concat([
+        Buffer.from('<meta charset="Shift_JIS"><title>'),
+        word,
+        Buffer.from(" &mdash; &copy;</title><p>"),
+        word,
+        Buffer.from(" &mdash; b</p>"),
+      ]),
+    );
+    await store.add([file]);
+    const { files } = await search("日本 — b");
+    expect(files).toMatchObject([{ title: "日本 — ©", matches: 1 }]);
+    const text = await readDocumentText(file);
+    for (const quote of ["日本 — b", "日本 &mdash; b"])
+      expect(locateAnchor(text, anchorForQuote(text, quote))?.start).toBe(0);
   });
 });

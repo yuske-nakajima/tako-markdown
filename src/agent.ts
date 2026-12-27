@@ -30,12 +30,17 @@ export function agentAuthor(
   };
 }
 
+/** 名前の中の記号をシェルに読ませないよう、単一引用符で囲む。 */
+export function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
 /** このコマンドを、もう一度動かすときの書き方。 */
 export function cliCommand(): string {
   const cli = fileURLToPath(new URL("cli.js", import.meta.url));
   return cli.split(path.sep).includes("node_modules")
     ? `npx -y @yuske-nakajima/tako-markdown@${VERSION}`
-    : `node ${JSON.stringify(cli)}`;
+    : `node ${shellQuote(cli)}`;
 }
 
 export const REPLY_GUIDE =
@@ -107,10 +112,10 @@ export function reviewRequest(file: string): string {
   return [
     `Please review ${file} with me. I will write comments on it in tako's Markdown pane.`,
     "Run this command in the background and keep it running:",
-    `${cli} review ${JSON.stringify(file)}`,
+    `${cli} review ${shellQuote(file)}`,
     "In Claude Code, start it with the Monitor tool and add --brief: each comment then notifies you with its thread id, and you read the whole thread with get_comment_thread. Monitor stops after 30 minutes; start it again, and unanswered comments are delivered again.",
     "Each JSON line it prints is a comment I wrote. Read the document and any attached images, then answer in that thread with reply_comment_thread, or with:",
-    `${cli} review reply <thread-id> "<reply>"`,
+    `${cli} review reply <thread-id> '<reply>'`,
     "The command exits when I finish the review. If you cannot read output while a command is running, add --once and run it again after each reply.",
     RELINK_GUIDE,
     REPLY_GUIDE,

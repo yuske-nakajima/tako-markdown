@@ -1,6 +1,7 @@
-import { readFile, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import path from "node:path";
 import { documentKind } from "./documents.js";
+import { readDocument } from "./encoding.js";
 import { decodeEntities } from "./html.js";
 import {
   SEARCH_LIMITS,
@@ -83,9 +84,7 @@ export async function searchEntries(
     }
     bytes += size ?? 0;
     const source =
-      size === null
-        ? null
-        : await readFile(entry.path, "utf8").catch(() => null);
+      size === null ? null : await readDocument(entry.path).catch(() => null);
     if (source === null) view.unreadable.push(entry.path);
     const file: SearchFile = {
       id: entry.id,
@@ -111,16 +110,18 @@ export async function searchEntries(
         end: match.index + match[0].length,
       }));
       if (found.length === 0) continue;
-      if (file.matches + found.length > limit) {
+      const kept = found.slice(0, limit - file.matches);
+      if (kept.length > 0)
+        file.lines.push({
+          line: index + 1,
+          first: file.matches,
+          ...snippetOf(line, kept),
+        });
+      file.matches += kept.length;
+      if (kept.length < found.length) {
         view.truncated = true;
         break;
       }
-      file.lines.push({
-        line: index + 1,
-        first: file.matches,
-        ...snippetOf(line, found),
-      });
-      file.matches += found.length;
     }
     view.matches += file.matches;
     const named = [file.name, file.title].some(

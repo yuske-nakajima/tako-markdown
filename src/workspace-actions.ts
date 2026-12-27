@@ -1,9 +1,9 @@
 import { stat } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import type { CommentStore } from "./comment-store.js";
 import { documentKey } from "./document-text.js";
 import { listFolder } from "./folder.js";
+import { expandHome } from "./home.js";
 import { hasPicker, pick } from "./picker.js";
 import { searchEntries } from "./search.js";
 import {
@@ -188,7 +188,7 @@ export class WorkspaceActions {
         return summary(
           body.replace === true
             ? await store.replace(files, target)
-            : await store.add(files, { workspace: target }),
+            : await store.add(files, { workspace: target, limit: null }),
         );
       }
       case "import-zatto":
@@ -203,10 +203,7 @@ export class WorkspaceActions {
     recursive: unknown,
     workspace: string | undefined,
   ): Promise<AddResult> {
-    const trimmed = written.trim();
-    const file = trimmed.startsWith("~/")
-      ? path.join(os.homedir(), trimmed.slice(2))
-      : trimmed;
+    const file = expandHome(written.trim());
     if (!path.isAbsolute(file))
       throw new WorkspaceError("The path has to be absolute.", "not-absolute");
     const info = await stat(file).catch(() => null);

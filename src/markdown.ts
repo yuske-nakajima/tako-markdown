@@ -1,4 +1,5 @@
-import { Lexer, Parser, Renderer, type Token, type Tokens } from "marked";
+import { Lexer, Parser, Renderer } from "marked";
+import { readBlocks } from "./blocks.js";
 import { codeTokens } from "./code-tokens.js";
 import { escapeHtml, visibleText } from "./html.js";
 import { findTasks } from "./tasks.js";
@@ -14,31 +15,6 @@ const LINED = [
   "paragraph",
   "table",
 ] as const;
-
-const countLines = (raw: string) => raw.split("\n").length - 1;
-
-/** 字句の raw をつなぐと元の文になることを使い、ブロックごとの先頭の行を数える。 */
-function collectLines(
-  tokens: Token[],
-  first: number,
-  lines: WeakMap<object, number>,
-): void {
-  let line = first;
-  for (const token of tokens) {
-    lines.set(token, line);
-    if (token.type === "blockquote")
-      collectLines((token as Tokens.Blockquote).tokens, line, lines);
-    if (token.type === "list") {
-      let itemLine = line;
-      for (const item of (token as Tokens.List).items) {
-        lines.set(item, itemLine);
-        collectLines(item.tokens, itemLine, lines);
-        itemLine += countLines(item.raw);
-      }
-    }
-    line += countLines(token.raw);
-  }
-}
 
 /** GitHub と同じ形の、見出しの id を作る関数を返す。同じ見出しには番号を付ける。 */
 function createSlugger(): (text: string) => string {
@@ -62,13 +38,10 @@ function createSlugger(): (text: string) => string {
 export function renderMarkdown(source: string): {
   html: string;
   hasDiagram: boolean;
-  /** チェックの印を書き戻せるか。描いた数と元の文の印の数が違うときは false。 */
+  /** チェックの印を書き戻せるか。印の場所を 1 つでも決められないときは false。 */
   hasTasks: boolean;
 } {
-  // 先頭の BOM が残ると、最初のブロックが見出しや表と読まれない
-  const tokens = new Lexer({ gfm: true }).lex(source.replace(/^\uFEFF/, ""));
-  const lines = new WeakMap<object, number>();
-  collectLines(tokens, 1, lines);
+  const { tokens, lines } = readBlocks(source);
   const slug = createSlugger();
   let hasDiagram = false;
 
@@ -123,7 +96,7 @@ export function renderMarkdown(source: string): {
   return {
     html: content,
     hasDiagram,
-    hasTasks: tasks > 0 && tasks === findTasks(source).length,
+    hasTasks: tasks > 0 && tasks === findTasks(source)?.length,
   };
 }
 

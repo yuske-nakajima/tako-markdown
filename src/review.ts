@@ -84,8 +84,8 @@ function readable(file: string, reports: Report[]): string {
   }
   const cli = cliCommand();
   lines.push(
-    `返事: ${cli} review reply <thread-id> "<本文>"`,
-    `付け直し: ${cli} review relink <thread-id> --quote "<文書に 1 回だけ出てくる文章>"`,
+    `返事: ${cli} review reply <thread-id> '<本文>'`,
+    `付け直し: ${cli} review relink <thread-id> --quote '<文書に 1 回だけ出てくる文章>'`,
   );
   return lines.join("\n");
 }
@@ -188,10 +188,32 @@ export async function followReview(
   }
 }
 
+const VALUED = /^--(?:session|attach|quote)$/;
+/** オプションの形をした引数。空白を含むものは、- で始まる文とみなす。 */
+const OPTION = /^--?[a-z][\w-]*(?:=[\s\S]*)?$/i;
+
+/** 返事や引用が - で始まっていても、オプションと取り違えないように並べ直す。 */
+export function separateArguments(argv: string[]): string[] {
+  const options: string[] = [];
+  const positionals: string[] = [];
+  const rest = [...argv];
+  for (let item = rest.shift(); item !== undefined; item = rest.shift()) {
+    if (item === "--") {
+      positionals.push(...rest);
+      break;
+    }
+    if (VALUED.test(item) && rest.length > 0)
+      options.push(`${item}=${rest.shift()}`);
+    else if (OPTION.test(item)) options.push(item);
+    else positionals.push(item);
+  }
+  return [...options, "--", ...positionals];
+}
+
 /** @throws 引数が違うか、操作を断られたとき */
 export async function runReview(argv: string[]): Promise<void> {
   const { values, positionals } = parseArgs({
-    args: argv,
+    args: separateArguments(argv),
     allowPositionals: true,
     options: {
       session: { type: "string" },

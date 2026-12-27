@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
+import type { Tokens } from "marked";
 import { writeAtomically } from "./atomic-file.js";
+import { readBlocks } from "./blocks.js";
 
 interface Task {
   /** かっこの中の文字の位置。 */
@@ -8,34 +10,33 @@ interface Task {
   checked: boolean;
 }
 
+/** 項目の先頭の行。引用と一覧の記号が、いくつか重なることがある。 */
 const TASK =
-  /^((?:[ \t]*>)*[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+)\[([ xX])\](?=[ \t]|$)/;
-const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+  /^(\uFEFF?(?:[ \t]*(?:>|[-*+]|\d{1,9}[.)]))+[ \t]+)\[([ xX])\](?=[ \t]|$)/;
 
 /** 描いたときの中身と、書き戻すときの中身が同じかを確かめるための値。 */
 export function revisionOf(source: string): string {
   return createHash("sha256").update(source).digest("hex");
 }
 
-/** チェックの印を、文書に出てくる順に並べる。描いた数と違うときは、描く側が操作を止める。 */
-export function findTasks(source: string): Task[] {
+/**
+ * チェックの印を、文書に出てくる順に並べる。
+ * @returns 描いた項目のどれかで、元の文の印の場所を決められないときは null
+ */
+export function findTasks(source: string): Task[] | null {
+  const rows = [...source.matchAll(/([^\r\n]*)(?:\r\n|\r|\n|$)/g)];
   const tasks: Task[] = [];
-  let fence: string | null = null;
-  let offset = 0;
-  for (const line of source.split(/(?<=\n)/)) {
-    const marker = FENCE.exec(line)?.[1];
-    if (marker) {
-      if (fence === null) fence = marker.charAt(0);
-      else if (marker.startsWith(fence)) fence = null;
-    } else if (fence === null) {
-      const [, before = "", state] = TASK.exec(line) ?? [];
-      if (state !== undefined)
-        tasks.push({
-          offset: offset + before.length + 1,
-          checked: state !== " ",
-        });
-    }
-    offset += line.length;
+  const used = new Set<number>();
+  for (const [token, line] of readBlocks(source).lines) {
+    const item = token as Partial<Tokens.ListItem>;
+    if (item.type !== "list_item" || !item.task) continue;
+    const row = rows[line - 1];
+    const [, before, state] = TASK.exec(row?.[1] ?? "") ?? [];
+    if (!row || before === undefined || used.has(line)) return null;
+    used.add(line);
+    const checked = state !== " ";
+    if (checked !== (item.checked === true)) return null;
+    tasks.push({ offset: row.index + before.length + 1, checked });
   }
   return tasks;
 }
@@ -46,7 +47,7 @@ export function setTask(
   index: number,
   checked: boolean,
 ): string | null {
-  const task = findTasks(source)[index];
+  const task = findTasks(source)?.[index];
   if (!task) return null;
   if (task.checked === checked) return source;
   return `${source.slice(0, task.offset)}${checked ? "x" : " "}${source.slice(task.offset + 1)}`;
