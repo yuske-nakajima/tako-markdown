@@ -11,13 +11,17 @@
       <select id="documents"></select>
       <button type="button" id="toc" aria-pressed="false" hidden>☰</button>
       <button type="button" id="wide" aria-pressed="false" hidden>↔</button>
+      <button type="button" id="talk" aria-pressed="false" hidden></button>
     </header>
     <div id="notice" role="status" hidden>
       <p></p>
       <button type="button">×</button>
     </div>
-    <main id="viewer"></main>
-    <p id="empty" hidden></p>
+    <div id="content">
+      <main id="viewer"></main>
+      <aside id="comments" hidden></aside>
+      <p id="empty" hidden></p>
+    </div>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

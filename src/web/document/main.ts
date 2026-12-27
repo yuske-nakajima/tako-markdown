@@ -7,6 +7,7 @@ import type { Place } from "../../place.js";
 import { messages } from "../language.js";
 import { hasSize, watchVisible } from "../visible.js";
 import { setUpCode } from "./code.js";
+import { setUpComments } from "./comments.js";
 import { setUpDiagrams } from "./diagrams.js";
 import { setUpImages } from "./images.js";
 import { firstIndex, locate } from "./locate.js";
@@ -228,6 +229,7 @@ async function start(): Promise<void> {
       })
     : null;
   if (isMarkdown) setUpCode(messages);
+  const comments = setUpComments(messages, send);
 
   window.addEventListener("message", (event: MessageEvent) => {
     if (event.source !== window.parent) return;
@@ -247,6 +249,15 @@ async function start(): Promise<void> {
       toc?.setOpen(message.layout.toc);
     } else if (message?.type === "tako-markdown:task-saved") {
       tasks?.saved(message.revision);
+    } else if (message?.type === "tako-markdown:threads") {
+      comments.setThreads(message.threads, message.active);
+    } else if (message?.type === "tako-markdown:show-thread") {
+      const range = comments.rangeOf(message.id);
+      if (!range) return;
+      diagrams.close();
+      images?.close();
+      reveal(range);
+      savePosition();
     } else if (message?.type === "tako-markdown:place") {
       // 大きくした図は、文書を覆っている
       diagrams.close();

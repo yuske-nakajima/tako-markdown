@@ -133,6 +133,8 @@ export interface CommentedFile {
 }
 
 export interface CommentsView {
+  /** 開いている文書の、CommentedFile と同じ形の場所。 */
+  path: string | null;
   threads: ThreadView[];
   /** この文書のコメントを待っているコマンド。 */
   review: { id: string; client: Client | null } | null;

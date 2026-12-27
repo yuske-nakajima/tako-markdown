@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
 import { renderMarkdown } from "../src/markdown.js";
-import { locate } from "../src/web/document/locate.js";
+import {
+  anchorOfRange,
+  locate,
+  locateAnchors,
+} from "../src/web/document/locate.js";
 
 const SOURCE = `# Plan
 
@@ -101,5 +105,51 @@ describe("locate", () => {
   it("リンクの id を選ぶ", () => {
     expect(textAt({ fragment: "steps" })).toBe("Steps");
     expect(textAt({ fragment: "none" })).toBe(null);
+  });
+});
+
+describe("コメントする文章", () => {
+  const select = (from: string, to: string) => {
+    const start = locate(document, { quote: [from] }) as Range;
+    const end = locate(document, { quote: [to] }) as Range;
+    const range = document.createRange();
+    range.setStart(start.startContainer, start.startOffset);
+    range.setEnd(end.endContainer, end.endOffset);
+    return range;
+  };
+
+  it("選んだ範囲を覚え、同じ範囲を探し直す", () => {
+    const anchor = anchorOfRange(document, select("Write", "code"));
+    expect(anchor).toMatchObject({ exact: "Write the code" });
+    expect(anchor?.prefix.endsWith("Steps")).toBe(true);
+    const [found] = locateAnchors(document, [anchor as never]);
+    expect(found?.toString()).toBe("Write the code");
+  });
+
+  it("同じ文が 2 か所にあっても、選んだほうを探し直す", () => {
+    const range = locate(document, {
+      quote: ["Ship the viewer first."],
+      heading: ["Steps"],
+    }) as Range;
+    const anchor = anchorOfRange(document, range);
+    const [found] = locateAnchors(document, [anchor as never]);
+    expect(found?.startContainer.parentElement?.tagName).toBe("LI");
+  });
+
+  it("要素をまたいで選べ、文書にない文章は null になる", () => {
+    const anchor = anchorOfRange(document, select("viewer first", "Steps"));
+    const [found, missing] = locateAnchors(document, [
+      anchor as never,
+      { exact: "Nowhere in this document", prefix: "", suffix: "" },
+    ]);
+    expect(found?.toString().replace(/\s+/g, " ")).toBe("viewer first. Steps");
+    expect(missing).toBe(null);
+  });
+
+  it("文字のない範囲は、コメントできない", () => {
+    const range = document.createRange();
+    range.setStart(document.body, 0);
+    range.collapse(true);
+    expect(anchorOfRange(document, range)).toBe(null);
   });
 });

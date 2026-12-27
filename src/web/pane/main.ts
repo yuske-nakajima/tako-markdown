@@ -6,6 +6,8 @@ import {
 import type { Layout, OpenedDocument } from "../../messages.js";
 import type { Place } from "../../place.js";
 import { messages } from "../language.js";
+import { CommentsPanel } from "./comments.js";
+import { reasonOf, request } from "./request.js";
 import { Viewer } from "./viewer.js";
 
 interface Opened {
@@ -19,6 +21,7 @@ const header = find<HTMLElement>("header");
 const select = find<HTMLSelectElement>("#documents");
 const tocButton = find<HTMLButtonElement>("#toc");
 const wideButton = find<HTMLButtonElement>("#wide");
+const talkButton = find<HTMLButtonElement>("#talk");
 const empty = find<HTMLElement>("#empty");
 const notice = find<HTMLElement>("#notice");
 const noticeText = find<HTMLElement>("#notice p");
@@ -31,39 +34,6 @@ let latest = 0;
 function showNotice(text: string): void {
   noticeText.textContent = text;
   notice.hidden = text === "";
-}
-
-async function request<T>(path: string, body?: unknown): Promise<T> {
-  const response = await fetch(path, {
-    ...(body === undefined
-      ? {}
-      : {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(body),
-        }),
-  });
-  const value = await response.json();
-  if (!response.ok)
-    throw Object.assign(new Error(value.message), { code: value.code });
-  return value as T;
-}
-
-function reasonOf(error: unknown): string {
-  switch ((error as { code?: string }).code) {
-    case "not-found":
-      return messages.notFound;
-    case "unsupported":
-      return messages.unsupported;
-    case "too-large":
-      return messages.tooLarge;
-    case "unreadable":
-      return messages.unreadable;
-    case "changed":
-      return messages.taskChanged;
-    default:
-      return messages.failed;
-  }
 }
 
 async function refreshList(): Promise<void> {
@@ -95,13 +65,17 @@ async function display(open: () => Promise<Opened>): Promise<Opened | null> {
   return opened;
 }
 
+function openExternal(href: string): void {
+  const url = href.startsWith("//") ? `https:${href}` : href;
+  // tako の枠が新しいタブを許していないと開けないので、写せるようリンクを出す
+  const opened = /^https?:/i.test(url) ? window.open(url, "_blank") : null;
+  if (opened) opened.opener = null;
+  else showNotice(`${messages.link} ${url}`);
+}
+
 async function openLink(from: string, href: string): Promise<void> {
   if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(href) && !/^file:/i.test(href)) {
-    const url = href.startsWith("//") ? `https:${href}` : href;
-    // tako の枠が新しいタブを許していないと開けないので、写せるようリンクを出す
-    const opened = /^https?:/i.test(url) ? window.open(url, "_blank") : null;
-    if (opened) opened.opener = null;
-    else showNotice(`${messages.link} ${url}`);
+    openExternal(href);
     return;
   }
   try {
@@ -180,8 +154,35 @@ const viewer = new Viewer(find<HTMLElement>("#viewer"), {
     // 幅と目次を変えられるのは、このプラグインが描く Markdown だけ
     wideButton.hidden = viewer.document?.kind !== "markdown";
     tocButton.hidden = !viewer.hasToc;
+    talkButton.hidden = viewer.document === null;
+    refreshComments();
   },
+  onComment: (anchor) => comments.start(anchor),
+  onOpenThread: (id) => comments.openThread(id),
+  onThreadsPlaced: (ids) => comments.setPlaced(ids),
 });
+const comments = new CommentsPanel(find<HTMLElement>("#comments"), talkButton, {
+  document: () => viewer.document,
+  setThreads: (threads, active) => viewer.setThreads(threads, active),
+  showThread: (id) => viewer.showThread(id),
+  openFile: (path) => void openFile(path),
+  openLink: openExternal,
+  notice: showNotice,
+  onFiles: () => {},
+});
+
+function refreshComments(): void {
+  // 読めないときは、つながったときに読み直す
+  void comments.refresh().catch(() => {});
+}
+
+async function openFile(path: string): Promise<void> {
+  try {
+    await display(() => request<Opened>("/open", { target: path }));
+  } catch (error) {
+    showNotice(reasonOf(error));
+  }
+}
 for (const [button, label] of [
   [tocButton, messages.toc],
   [wideButton, messages.wide],
@@ -230,6 +231,7 @@ function connect(): void {
     "message",
     (event) => void showChange(JSON.parse(event.data)),
   );
+  changes.addEventListener("comments", refreshComments);
   changes.addEventListener("error", () => {
     disconnected = true;
     showNotice(messages.disconnected);
@@ -237,6 +239,7 @@ function connect(): void {
   changes.addEventListener("open", () => {
     if (disconnected) showNotice("");
     disconnected = false;
+    refreshComments();
     void request<OpenedDocument[]>("/documents").then((documents) => {
       const current = documents.find(({ id }) => id === viewer.document?.id);
       if (current) void showChange(current);

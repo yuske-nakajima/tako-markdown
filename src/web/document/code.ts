@@ -1,3 +1,5 @@
+import { copyText } from "../copy.js";
+
 /** 明るいときと暗いときの色。GitHub の配色に合わせる。 */
 const COLORS: Record<string, [light: string, dark: string]> = {
   keyword: ["#cf222e", "#ff7b72"],
@@ -51,24 +53,6 @@ function colorCode(): void {
     // 指し示しとコメントの色を、コードの色より優先する
     highlight.priority = -1;
     registry.set(`tako-code-${name}`, highlight);
-  }
-}
-
-/** オリジンのない枠では Clipboard API を使えないので、選択した文字を写す。 */
-function copyText(text: string): boolean {
-  const focused = document.activeElement;
-  const area = document.createElement("textarea");
-  area.value = text;
-  area.style.cssText = "position: fixed; top: 0; opacity: 0;";
-  document.body.append(area);
-  area.select();
-  try {
-    return document.execCommand("copy");
-  } catch {
-    return false;
-  } finally {
-    area.remove();
-    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
   }
 }
 

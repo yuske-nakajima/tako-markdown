@@ -1,4 +1,5 @@
 import type { PointingStyle, ThemeName } from "@yuske-nakajima/tako-plugin-kit";
+import type { Anchor } from "../../anchor.js";
 import {
   isFromDocument,
   type Layout,
@@ -44,6 +45,10 @@ export interface ViewerEvents {
   ): Promise<string | null>;
   /** 出している文書が変わったとき。 */
   onShown(): void;
+  onComment(anchor: Anchor): void;
+  onOpenThread(id: string): void;
+  /** 文章が見つかったコメントを、文書に出てくる順に受け取る。 */
+  onThreadsPlaced(ids: string[]): void;
 }
 
 const after = (delay: number) =>
@@ -88,6 +93,24 @@ export class Viewer {
     this.#layout = layout;
     for (const loaded of [this.#shown, this.#loading])
       if (loaded) this.#send(loaded, { type: "tako-markdown:layout", layout });
+  }
+
+  /** 出している文書に、コメントの印を付ける。 */
+  setThreads(
+    threads: Array<{ id: string; anchor: Anchor }>,
+    active: string | null,
+  ): void {
+    if (this.#shown)
+      this.#send(this.#shown, {
+        type: "tako-markdown:threads",
+        threads,
+        active,
+      });
+  }
+
+  showThread(id: string): void {
+    if (this.#shown)
+      this.#send(this.#shown, { type: "tako-markdown:show-thread", id });
   }
 
   /** 出している文書が、目次を出せるか。 */
@@ -271,6 +294,17 @@ export class Viewer {
         // 文書のスクリプトも同じ知らせを送れるので、利用者が押した直後だけ受ける
         if (navigator.userActivation.isActive)
           this.#events.onLink(from.document.id, message.href);
+        break;
+      case "tako-markdown:comment":
+        if (from === this.#shown && navigator.userActivation.isActive)
+          this.#events.onComment(message.anchor);
+        break;
+      case "tako-markdown:open-thread":
+        if (from === this.#shown && navigator.userActivation.isActive)
+          this.#events.onOpenThread(message.id);
+        break;
+      case "tako-markdown:threads-placed":
+        if (from === this.#shown) this.#events.onThreadsPlaced(message.ids);
         break;
       case "tako-markdown:close-toc":
         if (navigator.userActivation.isActive) this.#events.onCloseToc();

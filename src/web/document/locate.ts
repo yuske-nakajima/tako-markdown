@@ -1,4 +1,10 @@
-import { compactText, locatePassage } from "../../passage.js";
+import {
+  type Anchor,
+  anchorAt,
+  locateAnchor,
+  MAX_ANCHOR_LENGTH,
+} from "../../anchor.js";
+import { compactText, locatePassage, type Passage } from "../../passage.js";
 import type { Place } from "../../place.js";
 
 const SKIPPED = new Set(["SCRIPT", "STYLE", "TEMPLATE", "NOSCRIPT"]);
@@ -183,13 +189,58 @@ function locateQuote(
         )
       : 0,
   );
-  const start = found && at[found.start];
-  const end = found && at[found.end - 1];
+  return found && passageRange(document, at, found);
+}
+
+function passageRange(
+  document: Document,
+  at: TextIndex["at"],
+  passage: Passage,
+): Range | null {
+  const start = at[passage.start];
+  const end = at[passage.end - 1];
   if (!start || !end) return null;
   const range = document.createRange();
   range.setStart(start.node, start.offset);
   range.setEnd(end.node, end.offset + 1);
   return range;
+}
+
+/** コメントした文章を探す。見つからないものは null。 */
+export function locateAnchors(
+  document: Document,
+  anchors: Anchor[],
+): Array<Range | null> {
+  if (anchors.length === 0) return [];
+  const { text, at } = indexText(document);
+  return anchors.map((anchor) => {
+    const found = locateAnchor(text, anchor);
+    return found && passageRange(document, at, found);
+  });
+}
+
+/** 選んだ範囲の文章を、前後の文と一緒に覚える。文字を含まなければ null。 */
+export function anchorOfRange(document: Document, range: Range): Anchor | null {
+  const { text, at } = indexText(document);
+  const start = firstIndex(
+    at,
+    ({ node, offset }) => range.comparePoint(node, offset) >= 0,
+  );
+  const end = firstIndex(
+    at,
+    // 範囲の終わりは、その文字の手前を指す
+    ({ node, offset }) =>
+      range.comparePoint(node, offset) > 0 ||
+      (node === range.endContainer && offset >= range.endOffset),
+  );
+  if (end <= start) return null;
+  const passage = { start, end: Math.min(end, start + MAX_ANCHOR_LENGTH) };
+  const selected = passageRange(document, at, passage)?.toString() ?? "";
+  // 間にスクリプトなどの見えない文字が入ると、引用が長くなる
+  return selected.length <= MAX_ANCHOR_LENGTH &&
+    compactText(selected) === text.slice(passage.start, passage.end)
+    ? anchorAt(text, passage, selected)
+    : anchorAt(text, passage);
 }
 
 /** HTML の文書では、ファイルから写したタグや文字参照を含む文も、描いたあとの文にして候補に足す。 */

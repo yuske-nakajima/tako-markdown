@@ -340,6 +340,7 @@ export function createHandler(
     for (const review of reviews) fileOf(review.path).reviewing = true;
     const review = reviews.find((item) => item.path === key);
     return {
+      path: key,
       threads: threads.filter((item) => item.path === key).map(viewThread),
       review: review ? { id: review.id, client: review.client ?? null } : null,
       files: [...files.values()],

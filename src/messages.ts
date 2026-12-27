@@ -1,4 +1,5 @@
 import type { PointingStyle, ThemeName } from "@yuske-nakajima/tako-plugin-kit";
+import { type Anchor, isAnchor } from "./anchor.js";
 import type { Place } from "./place.js";
 
 /** サーバーがペインに渡す、開いた文書。 */
@@ -24,6 +25,13 @@ export type ToDocument =
   | { type: "tako-markdown:layout"; layout: Layout }
   /** 書き戻したあとの revision。書けなかったときは null。 */
   | { type: "tako-markdown:task-saved"; revision: string | null }
+  /** 文書に印を付けるコメント。active は、選ばれているもの。 */
+  | {
+      type: "tako-markdown:threads";
+      threads: Array<{ id: string; anchor: Anchor }>;
+      active: string | null;
+    }
+  | { type: "tako-markdown:show-thread"; id: string }
   | {
       type: "tako-markdown:place";
       id: number;
@@ -49,6 +57,11 @@ export type FromDocument =
   | { type: "tako-markdown:failed"; code: string }
   | { type: "tako-markdown:scroll"; top: number }
   | { type: "tako-markdown:link"; href: string }
+  /** 選んだ文章へのコメントを書き始める。 */
+  | { type: "tako-markdown:comment"; anchor: Anchor }
+  | { type: "tako-markdown:open-thread"; id: string }
+  /** 文章が見つかったコメントを、文書に出てくる順に並べたもの。 */
+  | { type: "tako-markdown:threads-placed"; ids: string[] }
   | { type: "tako-markdown:placed"; id: number; found: boolean };
 
 export function isFromDocument(value: unknown): value is FromDocument {
@@ -71,6 +84,15 @@ export function isFromDocument(value: unknown): value is FromDocument {
       return Number.isFinite(message.top);
     case "tako-markdown:link":
       return typeof message.href === "string";
+    case "tako-markdown:comment":
+      return isAnchor(message.anchor);
+    case "tako-markdown:open-thread":
+      return typeof message.id === "string";
+    case "tako-markdown:threads-placed":
+      return (
+        Array.isArray(message.ids) &&
+        message.ids.every((id) => typeof id === "string")
+      );
     case "tako-markdown:placed":
       return Number.isInteger(message.id) && typeof message.found === "boolean";
     default:
