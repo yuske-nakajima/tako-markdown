@@ -1,5 +1,4 @@
-import path from "node:path";
-import { type CallToolResult, McpServer } from "@modelcontextprotocol/server";
+import { McpServer } from "@modelcontextprotocol/server";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
 import {
@@ -13,40 +12,24 @@ import { CommentStore, findUnlinked } from "./comment-store.js";
 import { COMMENT_LIMITS } from "./comments.js";
 import { dataDirectory } from "./data-directory.js";
 import { DocumentError, documentKind } from "./documents.js";
+import { OpenedFiles } from "./opened-files.js";
 import { VERSION } from "./package-info.js";
 import { collectImages } from "./reply.js";
-
-const READ = { readOnlyHint: true, openWorldHint: false };
-const CHANGE = {
-  readOnlyHint: false,
-  destructiveHint: false,
-  openWorldHint: false,
-};
+import { absolutePath, CHANGE, READ, run } from "./tool.js";
+import { WorkspaceStore } from "./workspace-store.js";
+import {
+  registerWorkspaces,
+  workspaceInstructions,
+} from "./workspace-tools.js";
 
 const threadId = z.string().min(1).describe("Thread ID");
-const file = z
-  .string()
-  .refine((value) => path.isAbsolute(value), "Use an absolute path")
-  .describe("Absolute path of the document");
+const file = absolutePath.describe("Absolute path of the document");
 const body = z.string().max(COMMENT_LIMITS.body);
 const attachments = z
   .array(z.string().min(1))
   .max(COMMENT_LIMITS.images)
   .optional()
   .describe("Absolute paths of local images to attach");
-
-async function run(action: () => Promise<object>): Promise<CallToolResult> {
-  try {
-    return {
-      content: [{ type: "text", text: JSON.stringify(await action()) }],
-    };
-  } catch (error) {
-    return {
-      isError: true,
-      content: [{ type: "text", text: (error as Error).message }],
-    };
-  }
-}
 
 function registerComments(server: McpServer, comments: CommentStore): void {
   const unlinkedOn = async (document: string) =>
@@ -209,13 +192,30 @@ function registerComments(server: McpServer, comments: CommentStore): void {
   );
 }
 
-export function createMcpServer(directory = dataDirectory()): McpServer {
-  const server = new McpServer({ name: "tako-markdown", version: VERSION });
+/** @param guide 利用者が書いた、振り分けの方針 */
+export function createMcpServer(
+  directory = dataDirectory(),
+  guide?: string,
+): McpServer {
+  const server = new McpServer(
+    { name: "tako-markdown", version: VERSION },
+    { instructions: workspaceInstructions(guide) },
+  );
+  registerWorkspaces(
+    server,
+    new WorkspaceStore(directory),
+    new OpenedFiles(directory),
+  );
   registerComments(server, new CommentStore(directory));
   return server;
 }
 
 /** Claude Code と tako が、別々のプロセスとして起動する。両方で使う状態を変数に持たない。 */
 export async function startMcp(): Promise<void> {
-  await createMcpServer().connect(new StdioServerTransport());
+  const directory = dataDirectory();
+  // 一覧を読めなくても、コメントのツールは使える
+  const data = await new WorkspaceStore(directory).read().catch(() => null);
+  await createMcpServer(directory, data?.guide).connect(
+    new StdioServerTransport(),
+  );
 }

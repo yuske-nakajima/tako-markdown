@@ -6,6 +6,7 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { CommentStore } from "../src/comment-store.js";
 import { createMcpServer } from "../src/mcp.js";
+import { OpenedFiles } from "../src/opened-files.js";
 
 let root: string;
 let client: Client;
@@ -92,4 +93,79 @@ it("1 か所に決まらない引用と、文書でないファイルを断る",
   const { threadId } = await create({});
   await call("resolve_comment_thread", { threadId });
   expect((await call("list_comment_threads", {})).threads).toEqual([]);
+});
+
+it("ファイルを足して、並べ、外す。まとめて変える操作は、途中で断ると何も変えない", async () => {
+  const files = ["a.md", "b.md"].map((name) => path.join(root, name));
+  for (const file of files) await writeFile(file, "# 題名\n");
+  const added = await call("add_files", { paths: files });
+  expect(added).toMatchObject({
+    files: [
+      { status: "added", reason: "selected", workspace: { selected: true } },
+      { status: "added" },
+    ],
+    suggestion: { directories: [root] },
+  });
+  const [a, b] = added.files.map(({ id }: { id: string }) => id);
+  const { error } = await call("update_files", {
+    files: [
+      { fileId: b, position: 1 },
+      { fileId: a, favoritePosition: 1 },
+    ],
+  });
+  expect(error).toContain("favorite");
+  const list = async () =>
+    (await call("list_workspace_files", {})).files.map(
+      ({ id, favoritePosition }: Record<string, unknown>) => [
+        id,
+        favoritePosition,
+      ],
+    );
+  expect(await list()).toEqual([
+    [a, null],
+    [b, null],
+  ]);
+  await call("update_files", {
+    files: [
+      { fileId: b, position: 1, favorite: true },
+      { fileId: a, favorite: true, favoritePosition: 1 },
+    ],
+  });
+  expect(await list()).toEqual([
+    [b, 2],
+    [a, 1],
+  ]);
+  expect(await call("remove_files", { fileIds: [a, "none"] })).toEqual({
+    files: [
+      { id: a, status: "removed", path: files[0] },
+      { id: "none", status: "missing" },
+    ],
+  });
+});
+
+it("ワークスペースを作って紐づけ、開いた文書を返す", async () => {
+  const { id } = await call("create_workspace", { name: "資料" });
+  await call("update_workspace", {
+    workspaceId: id,
+    description: "設計の資料",
+    addDirectories: [root],
+  });
+  await call("set_routing_guide", { guide: "下書きは入れない" });
+  expect(await call("list_workspaces", {})).toMatchObject({
+    guide: "下書きは入れない",
+    workspaces: [
+      { selected: true },
+      { id, selected: false, description: "設計の資料", directories: [root] },
+    ],
+  });
+  expect(await call("list_open_documents", {})).toEqual({
+    current: null,
+    recent: [],
+  });
+  const opened = new OpenedFiles(root);
+  for (const file of ["/a.md", "/b.md", "/a.md"]) await opened.add(file);
+  expect(await call("list_open_documents", {})).toEqual({
+    current: "/a.md",
+    recent: ["/b.md"],
+  });
 });

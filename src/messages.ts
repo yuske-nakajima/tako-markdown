@@ -19,6 +19,23 @@ export interface Layout {
   toc: boolean;
 }
 
+/** 文書の中の検索で、次に移る一致。at の line は元の文の行、index は文書の中で何番目か。 */
+export type FindStep =
+  | "first"
+  | "next"
+  | "previous"
+  | { line: number; index: number }
+  | { index: number };
+
+/** ペインの見せ方の設定。 */
+export interface PaneLayout extends Layout {
+  /** 幅に余裕のあるペインで、一覧を文書の横に出すか。 */
+  files: boolean;
+  /** 一覧の幅。 */
+  filesWidth: number;
+  view: "list" | "folders" | "favorites";
+}
+
 /** ペインから、文書の枠の中へ送るもの。 */
 export type ToDocument =
   | { type: "tako-markdown:theme"; theme: ThemeName }
@@ -32,6 +49,13 @@ export type ToDocument =
       active: string | null;
     }
   | { type: "tako-markdown:show-thread"; id: string }
+  /** 文字を探す。query が空なら、探すのをやめる。 */
+  | {
+      type: "tako-markdown:find";
+      query: string;
+      /** first は、読んでいる位置より後ろの最初の一致。 */
+      to: FindStep;
+    }
   | {
       type: "tako-markdown:place";
       id: number;
@@ -62,7 +86,11 @@ export type FromDocument =
   | { type: "tako-markdown:open-thread"; id: string }
   /** 文章が見つかったコメントを、文書に出てくる順に並べたもの。 */
   | { type: "tako-markdown:threads-placed"; ids: string[] }
-  | { type: "tako-markdown:placed"; id: number; found: boolean };
+  | { type: "tako-markdown:placed"; id: number; found: boolean }
+  /** 文書の中の検索の結果。current は、移った一致が何番目か。1 から数え、なければ 0。 */
+  | { type: "tako-markdown:found"; current: number; total: number }
+  /** 文書の中で、検索を始めるキーが押された。 */
+  | { type: "tako-markdown:open-find" };
 
 export function isFromDocument(value: unknown): value is FromDocument {
   if (typeof value !== "object" || value === null) return false;
@@ -71,7 +99,12 @@ export function isFromDocument(value: unknown): value is FromDocument {
     case "tako-markdown:ready":
       return typeof message.toc === "boolean";
     case "tako-markdown:close-toc":
+    case "tako-markdown:open-find":
       return true;
+    case "tako-markdown:found":
+      return (
+        Number.isInteger(message.current) && Number.isInteger(message.total)
+      );
     case "tako-markdown:task":
       return (
         Number.isInteger(message.index) &&

@@ -18,12 +18,16 @@ import {
 import { documentKey } from "./document-text.js";
 import { DocumentError, type Documents, documentKind } from "./documents.js";
 import { escapeHtml } from "./html.js";
-import { isLayout, type LayoutFile } from "./layout.js";
+import type { LayoutFile } from "./layout.js";
 import { plainText, renderMarkdown } from "./markdown.js";
 import type { OpenedDocument } from "./messages.js";
+import type { OpenedFiles } from "./opened-files.js";
 import { type Place, parseTarget } from "./place.js";
 import { viewThread } from "./reply.js";
 import { revisionOf, writeTask } from "./tasks.js";
+import { WorkspaceActions } from "./workspace-actions.js";
+import { WorkspaceError, type WorkspaceStore } from "./workspace-store.js";
+import { SEARCH_LIMITS } from "./workspaces.js";
 
 /** tako の画面だけに、枠に入れることを許す。 */
 const FRAME_ANCESTORS = "frame-ancestors http://127.0.0.1:* http://localhost:*";
@@ -37,6 +41,9 @@ const MAX_BODY_BYTES = 64 * 1024;
 const MAX_COMMENT_BYTES =
   Math.ceil((COMMENT_LIMITS.images * COMMENT_LIMITS.imageBytes * 4) / 3) +
   MAX_BODY_BYTES;
+
+/** 書き出した一覧を読み込む要求。 */
+const MAX_LIST_BYTES = 4 * 1024 * 1024;
 
 const CONTENT_TYPES: Record<string, string> = {
   ".avif": "image/avif",
@@ -221,14 +228,38 @@ ${hasDiagram ? `<script defer src="${origin}/assets/diagram.js"></script>\n` : "
 `;
 }
 
-export function createHandler(
-  documents: Documents,
-  web: WebFiles,
-  layout: LayoutFile,
-  comments: CommentStore,
-): (request: IncomingMessage, response: ServerResponse) => Promise<void> {
+export interface HandlerParts {
+  documents: Documents;
+  web: WebFiles;
+  layout: LayoutFile;
+  comments: CommentStore;
+  workspaces: WorkspaceStore;
+  opened: OpenedFiles;
+}
+
+export function createHandler({
+  documents,
+  web,
+  layout,
+  comments,
+  workspaces,
+  opened,
+}: HandlerParts): (
+  request: IncomingMessage,
+  response: ServerResponse,
+) => Promise<void> {
+  const lists = new WorkspaceActions(workspaces);
+
+  const openFile = async (file: string): Promise<OpenedDocument> => {
+    const document = await documents.open(file);
+    // 覚えられなくても、文書は出す
+    void opened.add(document.path).catch(console.error);
+    void workspaces.refreshTitle(document.path).catch(console.error);
+    return document;
+  };
+
   const openPlace = async (file: string, place: Place) => ({
-    document: await documents.open(file),
+    document: await openFile(file),
     place,
   });
 
@@ -241,7 +272,7 @@ export function createHandler(
     } catch (error) {
       throw new RequestError(400, "invalid", (error as Error).message);
     }
-    const document = await documents.open(target.path);
+    const document = await openFile(target.path);
     const place: Place = {};
     if (target.line) place.line = target.line;
     if (target.heading)
@@ -312,8 +343,8 @@ export function createHandler(
   /** 開いている文書のコメントと、コメントのあるすべての文書を集める。 */
   const viewComments = async (id: string | null): Promise<CommentsView> => {
     const { threads, reviews } = await comments.read();
-    const opened = id === null ? null : documents.get(id);
-    const key = opened && (await documentKey(opened.path));
+    const shown = id === null ? null : documents.get(id);
+    const key = shown && (await documentKey(shown.path));
     const files = new Map<string, CommentedFile>();
     const fileOf = (file: string) => {
       const known = files.get(file);
@@ -496,6 +527,7 @@ export function createHandler(
         response.write(`data: ${JSON.stringify(document)}\n\n`),
       ),
       comments.watch(() => response.write("event: comments\ndata: {}\n\n")),
+      workspaces.watch(() => response.write("event: workspaces\ndata: {}\n\n")),
     ];
     response.on("close", () => {
       for (const stop of stops) stop();
@@ -527,20 +559,26 @@ export function createHandler(
         throw new RequestError(403, "forbidden", "Origin が違います");
       const body = await readBody(
         request,
-        root === "comments" ? MAX_COMMENT_BYTES : MAX_BODY_BYTES,
+        root === "comments"
+          ? MAX_COMMENT_BYTES
+          : root === "workspaces"
+            ? MAX_LIST_BYTES
+            : MAX_BODY_BYTES,
       );
       if (url.pathname === "/open")
         return sendJson(response, 200, await openTarget(body.target));
       if (url.pathname === "/open-link")
         return sendJson(response, 200, await openLink(body.from, body.href));
       if (url.pathname === "/layout") {
-        if (!isLayout(body))
-          throw new RequestError(400, "invalid", "見せ方の設定を読めません");
         await layout.save(body);
         return sendJson(response, 200, {});
       }
       if (url.pathname === "/task")
         return sendJson(response, 200, await saveTask(body));
+      if (root === "workspaces" && segments.length === 2) {
+        const result = await lists.run(id, body);
+        if (result) return sendJson(response, 200, result);
+      }
       if (root === "comments" && segments.length === 2) {
         const result = await changeComments(id, body);
         if (result) return sendJson(response, 200, result);
@@ -560,6 +598,30 @@ export function createHandler(
         return sendJson(response, 200, documents.list());
       if (url.pathname === "/layout")
         return sendJson(response, 200, await layout.read());
+      if (url.pathname === "/workspaces")
+        return sendJson(response, 200, await lists.view());
+      if (url.pathname === "/workspaces/export") {
+        const { name, list } = await lists.export(
+          url.searchParams.get("workspace"),
+          url.searchParams.get("sort") === "path",
+        );
+        response
+          .writeHead(200, {
+            "content-type": "application/json; charset=utf-8",
+            "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(`${name}.json`).replace(/['()*]/g, (mark) => `%${mark.charCodeAt(0).toString(16)}`)}`,
+          })
+          .end(`${JSON.stringify(list, null, 2)}\n`);
+        return;
+      }
+      if (url.pathname === "/search")
+        return sendJson(
+          response,
+          200,
+          await lists.search(
+            url.searchParams.get("workspace"),
+            (url.searchParams.get("query") ?? "").slice(0, SEARCH_LIMITS.query),
+          ),
+        );
       if (url.pathname === "/comments")
         return sendJson(
           response,
@@ -611,7 +673,9 @@ export function createHandler(
       const error =
         thrown instanceof CommentError
           ? new RequestError(422, "comment", thrown.message)
-          : thrown;
+          : thrown instanceof WorkspaceError
+            ? new RequestError(422, thrown.code, thrown.message)
+            : thrown;
       if (response.headersSent) {
         response.destroy();
         return;

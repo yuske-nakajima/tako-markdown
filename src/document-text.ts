@@ -2,7 +2,7 @@ import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { type Anchor, anchorAt } from "./anchor.js";
 import { documentKind } from "./documents.js";
-import { decodeEntities } from "./html.js";
+import { decodeEntities, visibleText } from "./html.js";
 import { renderMarkdown } from "./markdown.js";
 import { compactText } from "./passage.js";
 
@@ -43,4 +43,18 @@ export function anchorForQuote(text: string, quote: string): Anchor {
       "The quoted text appears more than once in the file. Quote a longer passage.",
     );
   return anchorAt(text, { start, end: start + needle.length }, quote.trim());
+}
+
+/** 一覧に出す題名。HTML は title、Markdown は最初の見出しで、なければファイルの名前にする。 */
+export async function readTitle(file: string): Promise<string> {
+  const name = path.basename(file);
+  const source = await readFile(file, "utf8").catch(() => "");
+  const html =
+    documentKind(file) === "markdown"
+      ? /<h1\b[^>]*>([\s\S]*?)<\/h1>/i.exec(renderMarkdown(source).html)
+      : /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(source);
+  const title = visibleText(html?.[1] ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return title.slice(0, 200) || name;
 }

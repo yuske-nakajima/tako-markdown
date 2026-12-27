@@ -17,12 +17,15 @@ import { Documents, MAX_DOCUMENT_BYTES } from "../src/documents.js";
 import { createHandler } from "../src/handler.js";
 import { LayoutFile } from "../src/layout.js";
 import type { OpenedDocument } from "../src/messages.js";
+import { OpenedFiles } from "../src/opened-files.js";
+import { WorkspaceStore } from "../src/workspace-store.js";
 
 let root: string;
 let documents: Documents;
 let server: Server;
 let origin: string;
 let comments: CommentStore;
+let opened: OpenedFiles;
 
 beforeEach(async () => {
   root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "tako-markdown-")));
@@ -40,15 +43,18 @@ beforeEach(async () => {
   );
   documents = new Documents();
   comments = new CommentStore(path.join(root, "data"));
-  const handle = createHandler(
+  opened = new OpenedFiles(path.join(root, "data"));
+  const handle = createHandler({
     documents,
-    {
+    web: {
       pane: "<title>pane</title>",
       assets: new Map([["document.js", Buffer.from("script")]]),
     },
-    new LayoutFile(path.join(root, "data/layout.json")),
+    layout: new LayoutFile(path.join(root, "data/layout.json")),
     comments,
-  );
+    workspaces: new WorkspaceStore(path.join(root, "data")),
+    opened,
+  });
   server = createServer((request, response) => void handle(request, response));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -56,6 +62,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   documents.close();
+  // 応答のあとに続く書き込みが終わってから消す
+  await opened.add("/end");
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));
   rmSync(root, { recursive: true, force: true });
@@ -509,14 +517,50 @@ describe("チェックの書き戻し", () => {
   });
 });
 
-it("見せ方の設定を保存し、形の違うものは断る", async () => {
+it("見せ方の設定を保存し、渡していない項目と形の違う項目は変えない", async () => {
   const read = async () => (await fetch(`${origin}/layout`)).json();
-  expect(await read()).toEqual({ readable: true, toc: false });
-  expect((await post("/layout", { readable: false, toc: true })).status).toBe(
-    200,
+  const initial = await read();
+  await post("/layout", { readable: false, toc: true });
+  await post("/layout", { view: "folders", filesWidth: 300 });
+  const saved = {
+    ...initial,
+    readable: false,
+    toc: true,
+    view: "folders",
+    filesWidth: 300,
+  };
+  expect(await read()).toEqual(saved);
+  await post("/layout", { readable: 1, view: "x", filesWidth: 1, other: 1 });
+  expect(await read()).toEqual(saved);
+});
+
+it("開いた文書を覚え、一覧を画面と書き出しで返す", async () => {
+  await open("docs/plan.md");
+  await open("docs/page.html");
+  const plan = path.join(root, "docs/plan.md");
+  await expect
+    .poll(() => opened.read())
+    .toEqual([path.join(root, "docs/page.html"), plan]);
+  await post("/workspaces/create", { name: "資料 (1)" });
+  expect(await (await post("/workspaces/add", { path: plan })).json()).toEqual({
+    added: 1,
+    existing: 0,
+    skipped: [],
+  });
+  const refused = await post("/workspaces/add", { path: "plan.md" });
+  expect([refused.status, (await refused.json()).code]).toEqual([
+    422,
+    "not-absolute",
+  ]);
+  const crossed = await post("/workspaces/add", { path: plan }, {});
+  expect(crossed.status).toBe(403);
+  const list = await fetch(`${origin}/workspaces/export`);
+  expect(list.headers.get("content-disposition")).toBe(
+    "attachment; filename*=UTF-8''%E8%B3%87%E6%96%99%20%281%29.json",
   );
-  expect(await read()).toEqual({ readable: false, toc: true });
-  expect((await post("/layout", { readable: 1 })).status).toBe(400);
+  expect(await list.json()).toMatchObject({ entries: [{ path: plan }] });
+  const found = await fetch(`${origin}/search?query=ship`);
+  expect(await found.json()).toMatchObject({ files: [{ matches: 1 }] });
 });
 
 describe("コメント", () => {
