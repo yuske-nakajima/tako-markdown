@@ -8,6 +8,7 @@ import {
   type SearchView,
   WORKSPACE_LIMITS,
   type WorkspacesView,
+  type ZattoResult,
 } from "../../workspaces.js";
 import { copyText } from "../copy.js";
 import { messages } from "../language.js";
@@ -617,6 +618,14 @@ export class FilesPanel {
         },
       },
       { label: messages.importList, onSelect: () => void this.#importList() },
+      ...(data.zatto
+        ? [
+            {
+              label: messages.importZatto,
+              onSelect: () => void this.#importZatto(),
+            },
+          ]
+        : []),
       {
         label: messages.exportList,
         disabled: data.entries.length === 0,
@@ -767,6 +776,19 @@ export class FilesPanel {
       replace: answer === "replace",
     });
     if (result) await this.#finishAdding(result);
+  }
+
+  async #importZatto(): Promise<void> {
+    const answer = await ask(
+      messages.importZatto,
+      [messages.importZattoHint],
+      [{ value: "import", label: messages.import, kind: "primary" }],
+    );
+    if (answer === null) return;
+    const result = await this.#run<ZattoResult>("import-zatto", {});
+    if (!result) return;
+    const { files, threads, lostImages, skipped } = result;
+    this.#host.notice(messages.imported(files, threads, lostImages, skipped));
   }
 
   async #exportList(): Promise<void> {

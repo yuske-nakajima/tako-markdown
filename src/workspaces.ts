@@ -69,6 +69,18 @@ export interface WorkspacesView {
   favorites: string[];
   /** ファイルを選ぶ OS の画面を出せるか。 */
   picker: boolean;
+  /** 取り込める zatto のデータがあるか。 */
+  zatto: boolean;
+}
+
+/** zatto のデータを取り込んだ結果。 */
+export interface ZattoResult {
+  files: number;
+  threads: number;
+  /** 見つからなかった画像の数。 */
+  lostImages: number;
+  /** 開けない種類なので飛ばしたファイル。 */
+  skipped: string[];
 }
 
 /** ファイルを足した結果。folder があれば、中のフォルダーも含めるかを選んでから足し直す。 */

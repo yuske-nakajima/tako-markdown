@@ -27,6 +27,8 @@ export class WorkspaceError extends Error {
       | "not-absolute"
       | "not-found"
       | "not-list"
+      | "not-zatto"
+      | "no-zatto"
       | "picker"
       | "too-many"
       | "unsupported" = "invalid",

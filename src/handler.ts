@@ -248,7 +248,7 @@ export function createHandler({
   request: IncomingMessage,
   response: ServerResponse,
 ) => Promise<void> {
-  const lists = new WorkspaceActions(workspaces);
+  const lists = new WorkspaceActions(workspaces, comments);
 
   const openFile = async (file: string): Promise<OpenedDocument> => {
     const document = await documents.open(file);

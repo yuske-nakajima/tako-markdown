@@ -28,6 +28,11 @@ interface CommentData {
   reviews: Review[];
 }
 
+/** ほかの場所から持ってきたスレッド。画像は、写すときに保存し直す。 */
+export type ImportedThread = Omit<Thread, "comments"> & {
+  comments: Array<Omit<Comment, "attachments"> & { uploads: Upload[] }>;
+};
+
 /** 操作を断る理由。呼び出し元にそのまま見せる。 */
 export class CommentError extends Error {}
 
@@ -292,13 +297,33 @@ export class CommentStore {
   }
 
   /** ほかの場所から持ってきたスレッドを足す。すでにあるものは飛ばす。 */
-  import(threads: Thread[]): Promise<number> {
-    return this.#shared.update((data) => {
-      const known = new Set(data.threads.map(({ id }) => id));
-      const added = threads.filter(({ id }) => !known.has(id));
-      data.threads.push(...added);
-      return added.length;
-    });
+  async import(imported: ImportedThread[]): Promise<number> {
+    if (imported.length === 0) return 0;
+    const saved: Attachment[] = [];
+    try {
+      const threads: Thread[] = [];
+      for (const { comments, ...thread } of imported) {
+        const kept: Comment[] = [];
+        for (const { uploads, ...comment } of comments) {
+          const attachments = await this.saveImages(uploads);
+          saved.push(...attachments);
+          kept.push({
+            ...comment,
+            ...(attachments.length > 0 ? { attachments } : {}),
+          });
+        }
+        threads.push({ ...thread, comments: kept });
+      }
+      return await this.#shared.update((data) => {
+        const known = new Set(data.threads.map(({ id }) => id));
+        const added = threads.filter(({ id }) => !known.has(id));
+        data.threads.push(...added);
+        return added.length;
+      });
+    } catch (error) {
+      await removeImages(saved);
+      throw error;
+    }
   }
 
   /** 画像を確かめて保存する。 */
