@@ -1,0 +1,144 @@
+import { mkdtempSync, realpathSync, rmSync, utimesSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { anchorAt, locateAnchor } from "../src/anchor.js";
+import { CommentStore } from "../src/comment-store.js";
+import { followReview } from "../src/review.js";
+import { SharedFile } from "../src/shared-file.js";
+
+let root: string;
+let file: string;
+let store: CommentStore;
+
+beforeEach(async () => {
+  root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "tako-markdown-")));
+  file = path.join(root, "plan.md");
+  await writeFile(file, "# 計画\n\n先に表示を出す。\n");
+  store = new CommentStore(path.join(root, "data"));
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+describe("文章の探し直し", () => {
+  const text = "はじめに同じ文です。つぎに同じ文です。おわり";
+  const second = text.lastIndexOf("同じ文");
+  const anchor = anchorAt(text, { start: second, end: second + 3 });
+
+  it("同じ文が複数あれば、前後の文で選ぶ", () => {
+    expect(locateAnchor(text, anchor)).toEqual({
+      start: second,
+      end: second + 3,
+    });
+    expect(locateAnchor(`前置き。${text}`, anchor)?.start).toBe(second + 4);
+  });
+
+  it("少し直した文は探し、別の文は選ばない", () => {
+    const original = "この機能は来月までに公開する予定です。";
+    const saved = anchorAt(original, { start: 0, end: original.length });
+    expect(
+      locateAnchor("前文。この機能は来週までに公開する予定です。後文", saved),
+    ).toEqual({ start: 3, end: 22 });
+    expect(
+      locateAnchor("まったく違う内容の文書がここにある", saved),
+    ).toBeNull();
+  });
+});
+
+describe("共有するファイル", () => {
+  const counter = () =>
+    new SharedFile<{ count: number }>(
+      path.join(root, "count.json"),
+      () => ({ count: 0 }),
+      (value): value is { count: number } =>
+        typeof (value as { count?: unknown } | null)?.count === "number",
+    );
+
+  it("同時に書いても、どの変更も失わない", async () => {
+    await Promise.all(
+      Array.from({ length: 5 }, async () => {
+        const shared = counter();
+        for (let i = 0; i < 5; i += 1)
+          await shared.update((value) => {
+            value.count += 1;
+          });
+      }),
+    );
+    expect(await counter().read()).toEqual({ count: 25 });
+  });
+
+  it("途中で止まったプロセスのロックを外し、壊れた中身は消さない", async () => {
+    const lock = path.join(root, "count.json.lock");
+    await writeFile(lock, "");
+    utimesSync(lock, new Date(0), new Date(0));
+    await counter().update((value) => {
+      value.count = 1;
+    });
+    await writeFile(path.join(root, "count.json"), "{");
+    await expect(
+      counter().update((value) => {
+        value.count = 2;
+      }),
+    ).rejects.toThrow("データを読めません");
+    expect(await readFile(path.join(root, "count.json"), "utf8")).toBe("{");
+  });
+});
+
+describe("review コマンド", () => {
+  type Reports = Parameters<Parameters<typeof followReview>[2]["print"]>[0];
+
+  it("返事のないコメントと、続くコメント、外れた文章、終わりを知らせる", async () => {
+    const at = { quote: "先に表示を出す。" };
+    const user = { kind: "user" } as const;
+    const waiting = await store.create(file, at, user, "前から");
+    const reports: Reports = [];
+    const done = followReview(store, file, {
+      session: "s",
+      settle: 10,
+      print: (added) => reports.push(...added),
+    });
+    const until = (test: () => void) => vi.waitFor(test, 4000);
+    await until(() => expect(reports).toHaveLength(1));
+    expect(reports[0]?.threads[0]?.id).toBe(waiting.id);
+    expect((await store.get(waiting.id)).deliveredAt).toBeDefined();
+
+    await store.reply(waiting.id, { kind: "agent" }, "返事");
+    const next = await store.create(file, null, user, "全体");
+    await until(() => expect(reports).toHaveLength(2));
+    expect(reports[1]?.threads[0]?.id).toBe(next.id);
+
+    await writeFile(file, "# 別の話\n");
+    await until(() => expect(reports).toHaveLength(3));
+    expect(reports[2]).toMatchObject({
+      event: "unlinked",
+      threads: [{ id: waiting.id }],
+    });
+
+    const [review] = (await store.read()).reviews;
+    await store.finishReview(review?.id ?? "");
+    await done;
+    expect(reports[3]).toMatchObject({ event: "finished" });
+    expect(reports[3]?.threads).toHaveLength(2);
+
+    // 起動し直すと、返事のないものだけをもう一度渡す
+    const again: Reports = [];
+    await followReview(store, file, {
+      session: "s",
+      once: true,
+      print: (added) => again.push(...added),
+    });
+    expect(again.map(({ event, threads }) => [event, threads.length])).toEqual([
+      ["comment", 1],
+      ["unlinked", 1],
+    ]);
+  });
+});
+
+it("リンクを通して開いた文書も、同じ文書として扱う", async () => {
+  const { symlink } = await import("node:fs/promises");
+  await mkdir(path.join(root, "real"));
+  await writeFile(path.join(root, "real/a.md"), "a\n");
+  await symlink(path.join(root, "real"), path.join(root, "link"));
+  await store.create(path.join(root, "link/a.md"), null, { kind: "user" }, "x");
+  expect(await store.list(path.join(root, "real/a.md"))).toHaveLength(1);
+});

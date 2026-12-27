@@ -7,14 +7,6 @@ const { version }: { version: string } = JSON.parse(
 
 export const VERSION = version;
 
-/** ビルドした画面の HTML を読む。スクリプトとスタイルは HTML の中に入っている。 */
-export function readPage(name: "pane" | "message"): Promise<string> {
-  return readFile(
-    new URL(`../dist/web/${name}/index.html`, import.meta.url),
-    "utf8",
-  );
-}
-
 /** ペインの画面と、文書の枠の中で使うファイルを読む。 */
 export async function readWebFiles(): Promise<WebFiles> {
   const read = async (directory: string, name: string) =>
@@ -29,5 +21,10 @@ export async function readWebFiles(): Promise<WebFiles> {
     read("document", "document.css"),
     read("diagram", "diagram.js"),
   ]);
-  return { pane: await readPage("pane"), assets: new Map(assets) };
+  // スクリプトとスタイルは HTML の中に入っている
+  const pane = await readFile(
+    new URL("../dist/web/pane/index.html", import.meta.url),
+    "utf8",
+  );
+  return { pane, assets: new Map(assets) };
 }

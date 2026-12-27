@@ -34,7 +34,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "build": "node scripts/clean-dist.mjs && tsc -p tsconfig.build.json && vite build --mode pane && vite build --mode document && vite build --mode diagram && vite build --mode message",
+    "build": "node scripts/clean-dist.mjs && tsc -p tsconfig.build.json && vite build --mode pane && vite build --mode document && vite build --mode diagram",
     "check": "biome check .",
     "check:plugin": "pnpm run build && tako-plugin-check .",
     "check:public": "node scripts/public-check/cli.mjs file",

@@ -12,6 +12,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { CommentStore } from "../src/comment-store.js";
 import { Documents, MAX_DOCUMENT_BYTES } from "../src/documents.js";
 import { createHandler } from "../src/handler.js";
 import { LayoutFile } from "../src/layout.js";
@@ -21,6 +22,7 @@ let root: string;
 let documents: Documents;
 let server: Server;
 let origin: string;
+let comments: CommentStore;
 
 beforeEach(async () => {
   root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "tako-markdown-")));
@@ -37,6 +39,7 @@ beforeEach(async () => {
     path.join(root, "docs/link.png"),
   );
   documents = new Documents();
+  comments = new CommentStore(path.join(root, "data"));
   const handle = createHandler(
     documents,
     {
@@ -44,6 +47,7 @@ beforeEach(async () => {
       assets: new Map([["document.js", Buffer.from("script")]]),
     },
     new LayoutFile(path.join(root, "data/layout.json")),
+    comments,
   );
   server = createServer((request, response) => void handle(request, response));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -513,4 +517,81 @@ it("見せ方の設定を保存し、形の違うものは断る", async () => {
   );
   expect(await read()).toEqual({ readable: false, toc: true });
   expect((await post("/layout", { readable: 1 })).status).toBe(400);
+});
+
+describe("コメント", () => {
+  const PNG = Buffer.from("89504e470d0a1a0a00", "hex").toString("base64");
+  const view = async (id: string) =>
+    (await fetch(`${origin}/comments?document=${id}`)).json();
+
+  it("画面のコメントを保存し、返事を安全な HTML で返す", async () => {
+    const { body } = await open("docs/plan.md");
+    const { id } = body.document;
+    const created = await post("/comments/create", {
+      document: id,
+      anchor: { exact: "Ship it", prefix: "Plan", suffix: "" },
+      text: "なぜ？ <b>",
+      images: [{ name: "a.png", type: "image/png", data: PNG }],
+    });
+    expect(created.status).toBe(200);
+    const { thread, message } = await created.json();
+    expect(message).toContain(thread);
+    expect(message).toContain('"Ship it"');
+    let seen = await view(id);
+    expect(seen.threads).toMatchObject([
+      {
+        id: thread,
+        delivery: "waiting",
+        unread: false,
+        comments: [{ author: "user", text: "なぜ？ <b>", html: null }],
+      },
+    ]);
+    const { file } = seen.threads[0].comments[0].images[0];
+    const image = await fetch(`${origin}/comment-images/${file}`);
+    expect(image.headers.get("content-type")).toBe("image/png");
+
+    await post("/comments/delivered", { thread });
+    seen = await view(id);
+    expect(seen.threads[0].delivery).toBe("thinking");
+    expect(seen.files).toMatchObject([{ open: 1, thinking: true }]);
+
+    await comments.reply(
+      thread,
+      { kind: "agent", client: "claude" },
+      "**はい** <img src=x onerror=alert(1)> [x](javascript:alert(1)) ![外](https://example.com/a.png)",
+    );
+    seen = await view(id);
+    expect(seen.threads[0]).toMatchObject({ delivery: null, unread: true });
+    const { html } = seen.threads[0].comments[1];
+    expect(html).toContain("<strong>はい</strong>");
+    expect(html).not.toMatch(/<img|<a /);
+    await post("/comments/see", { thread });
+    await post("/comments/resolve", { thread });
+    seen = await view(id);
+    expect(seen.threads[0]).toMatchObject({ unread: false, resolved: true });
+    expect(seen.files).toMatchObject([{ open: 0, resolved: 1, unread: 0 }]);
+  });
+
+  it("形の違うコメントと、ほかのサイトからのコメントを断る", async () => {
+    const { body } = await open("docs/plan.md");
+    const { id } = body.document;
+    const status = async (value: object, headers?: Record<string, string>) =>
+      (
+        await post(
+          "/comments/create",
+          { document: id, text: "a", ...value },
+          headers,
+        )
+      ).status;
+    expect(await status({ anchor: { exact: "" } })).toBe(400);
+    expect(await status({ document: "none" })).toBe(404);
+    expect(await status({ text: " " })).toBe(422);
+    expect(
+      await status({
+        images: [{ name: "a.png", type: "image/png", data: "AAAA" }],
+      }),
+    ).toBe(422);
+    expect(await status({}, { origin: "null" })).toBe(403);
+    expect((await view(id)).threads).toEqual([]);
+  });
 });

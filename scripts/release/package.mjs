@@ -1,11 +1,7 @@
 /** 公開するパッケージ。required は、tarball に必ず入れるファイル。 */
 export const PACKAGE = {
   name: "@yuske-nakajima/tako-markdown",
-  required: [
-    "dist/cli.js",
-    "dist/web/pane/index.html",
-    "dist/web/message/index.html",
-  ],
+  required: ["dist/cli.js", "dist/web/pane/index.html"],
 };
 
 /** `pnpm pack` が付ける tarball のファイル名。 */

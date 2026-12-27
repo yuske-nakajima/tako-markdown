@@ -5,14 +5,14 @@ export interface Passage {
 }
 
 /** あいまい一致で同じ文章とみなす類似度。1 から「編集距離 / 文字数」を引いた値。 */
-const MIN_SIMILARITY = 0.7;
+export const MIN_SIMILARITY = 0.7;
 /** これより短い文章は、数文字の違いで別の文章になるため、あいまい一致を試さない。 */
 const MIN_FUZZY_LENGTH = 16;
 /** 編集距離の計算は長さの 2 乗に比例するので、長い文章では試さない。 */
-const MAX_FUZZY_LENGTH = 2000;
+export const MAX_FUZZY_LENGTH = 2000;
 const FUZZY_CANDIDATES = 3;
 /** 候補の類似度の差がこれ以下なら、どちらか決められない。 */
-const AMBIGUOUS_MARGIN = 0.02;
+export const AMBIGUOUS_MARGIN = 0.02;
 
 /** 空白をすべて除く。描いた文書の文字は、元の文と改行の位置が違う。 */
 export function compactText(value: string): string {
@@ -66,7 +66,7 @@ function locateSimilar(text: string, quote: string): Passage | null {
  * 2 文字の組の重なりが多い、互いに重ならない範囲の先頭を返す。
  * 編集距離の計算は文書全体に対しては重いため、ここで範囲を絞る。
  */
-function similarWindows(text: string, pattern: string): number[] {
+export function similarWindows(text: string, pattern: string): number[] {
   const size = Math.min(pattern.length, text.length);
   if (size < 2) return [];
   const remaining = new Map<string, number>();
@@ -113,7 +113,7 @@ function similarWindows(text: string, pattern: string): number[] {
 }
 
 /** 範囲の周りで、文章に最も近い部分とその類似度を返す。 */
-function alignPassage(
+export function alignPassage(
   text: string,
   pattern: string,
   windowStart: number,

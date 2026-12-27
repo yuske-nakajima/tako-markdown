@@ -4,12 +4,25 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { type ThemeName, themeCss } from "@yuske-nakajima/tako-plugin-kit";
+import { commentMessage, reviewRequest } from "./agent.js";
+import { isAnchor } from "./anchor.js";
+import { CommentError, type CommentStore } from "./comment-store.js";
+import {
+  COMMENT_LIMITS,
+  type CommentedFile,
+  type CommentsView,
+  deliveryOf,
+  isUnread,
+  type Upload,
+} from "./comments.js";
+import { documentKey } from "./document-text.js";
 import { DocumentError, type Documents, documentKind } from "./documents.js";
 import { escapeHtml } from "./html.js";
 import { isLayout, type LayoutFile } from "./layout.js";
 import { plainText, renderMarkdown } from "./markdown.js";
 import type { OpenedDocument } from "./messages.js";
 import { type Place, parseTarget } from "./place.js";
+import { viewThread } from "./reply.js";
 import { revisionOf, writeTask } from "./tasks.js";
 
 /** tako の画面だけに、枠に入れることを許す。 */
@@ -20,6 +33,10 @@ const FRAME_ANCESTORS = "frame-ancestors http://127.0.0.1:* http://localhost:*";
  */
 const SANDBOX = "sandbox allow-scripts allow-forms";
 const MAX_BODY_BYTES = 64 * 1024;
+/** 画像を付けたコメントの要求。画像は base64 にすると 4/3 の大きさになる。 */
+const MAX_COMMENT_BYTES =
+  Math.ceil((COMMENT_LIMITS.images * COMMENT_LIMITS.imageBytes * 4) / 3) +
+  MAX_BODY_BYTES;
 
 const CONTENT_TYPES: Record<string, string> = {
   ".avif": "image/avif",
@@ -138,12 +155,13 @@ function sendJson(response: ServerResponse, status: number, body: unknown) {
 
 async function readBody(
   request: IncomingMessage,
+  limit: number,
 ): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > MAX_BODY_BYTES)
+    if (size > limit)
       throw new RequestError(413, "invalid", "要求が大きすぎます");
     chunks.push(chunk);
   }
@@ -155,6 +173,21 @@ async function readBody(
     // 下の誤りで答える
   }
   throw new RequestError(400, "invalid", "要求を JSON として読めません");
+}
+
+function readUploads(value: unknown): Upload[] {
+  if (value === undefined) return [];
+  if (
+    Array.isArray(value) &&
+    value.every(
+      (item) =>
+        typeof item?.name === "string" &&
+        typeof item.type === "string" &&
+        typeof item.data === "string",
+    )
+  )
+    return value as Upload[];
+  throw new RequestError(400, "invalid", "画像を読めません");
 }
 
 /** 引用は、描いたあとの文と元の文のどちらで渡されても見つかるよう、両方を候補にする。 */
@@ -192,6 +225,7 @@ export function createHandler(
   documents: Documents,
   web: WebFiles,
   layout: LayoutFile,
+  comments: CommentStore,
 ): (request: IncomingMessage, response: ServerResponse) => Promise<void> {
   const openPlace = async (file: string, place: Place) => ({
     document: await documents.open(file),
@@ -266,6 +300,111 @@ export function createHandler(
         "表示したあとにファイルが変わりました",
       );
     return { revision: saved };
+  };
+
+  const requireDocument = (id: unknown): OpenedDocument => {
+    const document = typeof id === "string" ? documents.get(id) : null;
+    if (!document)
+      throw new RequestError(404, "not-found", "文書が開かれていません");
+    return document;
+  };
+
+  /** 開いている文書のコメントと、コメントのあるすべての文書を集める。 */
+  const viewComments = async (id: string | null): Promise<CommentsView> => {
+    const { threads, reviews } = await comments.read();
+    const opened = id === null ? null : documents.get(id);
+    const key = opened && (await documentKey(opened.path));
+    const files = new Map<string, CommentedFile>();
+    const fileOf = (file: string) => {
+      const known = files.get(file);
+      if (known) return known;
+      const added = {
+        path: file,
+        name: path.basename(file),
+        open: 0,
+        resolved: 0,
+        unread: 0,
+        thinking: false,
+        reviewing: false,
+      };
+      files.set(file, added);
+      return added;
+    };
+    for (const thread of threads) {
+      const file = fileOf(thread.path);
+      if (thread.resolved) file.resolved += 1;
+      else file.open += 1;
+      if (isUnread(thread)) file.unread += 1;
+      if (deliveryOf(thread) === "thinking") file.thinking = true;
+    }
+    for (const review of reviews) fileOf(review.path).reviewing = true;
+    const review = reviews.find((item) => item.path === key);
+    return {
+      threads: threads.filter((item) => item.path === key).map(viewThread),
+      review: review ? { id: review.id, client: review.client ?? null } : null,
+      files: [...files.values()],
+    };
+  };
+
+  /** 画面からのコメントの操作。@returns 知らない操作なら undefined */
+  const changeComments = async (
+    action: string,
+    body: Record<string, unknown>,
+  ): Promise<object | undefined> => {
+    const threadId = () => {
+      if (typeof body.thread === "string") return body.thread;
+      throw new RequestError(400, "invalid", "スレッドを指定してください");
+    };
+    const text = () => {
+      if (typeof body.text === "string") return body.text;
+      throw new RequestError(400, "invalid", "本文を指定してください");
+    };
+    switch (action) {
+      case "create": {
+        const { anchor = null } = body;
+        if (anchor !== null && !isAnchor(anchor))
+          throw new RequestError(400, "invalid", "文章を読めません");
+        const thread = await comments.create(
+          requireDocument(body.document).path,
+          anchor,
+          { kind: "user" },
+          text(),
+          readUploads(body.images),
+        );
+        return { thread: thread.id, message: commentMessage(thread) };
+      }
+      case "reply": {
+        const thread = await comments.reply(
+          threadId(),
+          { kind: "user" },
+          text(),
+          readUploads(body.images),
+        );
+        return { thread: thread.id, message: commentMessage(thread) };
+      }
+      case "message":
+        return { message: commentMessage(await comments.get(threadId())) };
+      case "resolve":
+        await comments.resolve(threadId(), body.resolved !== false);
+        return {};
+      case "see":
+        await comments.see(threadId());
+        return {};
+      case "delivered": {
+        const { id, comments: all } = await comments.get(threadId());
+        await comments.deliver(new Map([[id, all.at(-1)?.id ?? ""]]));
+        return {};
+      }
+      case "finish":
+        if (typeof body.review !== "string")
+          throw new RequestError(400, "invalid", "レビューを指定してください");
+        await comments.finishReview(body.review);
+        return {};
+      case "request":
+        return { text: reviewRequest(requireDocument(body.document).path) };
+      default:
+        return undefined;
+    }
   };
 
   const sendFile = async (
@@ -351,10 +490,15 @@ export function createHandler(
   const sendChanges = (response: ServerResponse) => {
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.write(":\n\n");
-    const stop = documents.onChange((document) =>
-      response.write(`data: ${JSON.stringify(document)}\n\n`),
-    );
-    response.on("close", stop);
+    const stops = [
+      documents.onChange((document) =>
+        response.write(`data: ${JSON.stringify(document)}\n\n`),
+      ),
+      comments.watch(() => response.write("event: comments\ndata: {}\n\n")),
+    ];
+    response.on("close", () => {
+      for (const stop of stops) stop();
+    });
   };
 
   const route = async (request: IncomingMessage, response: ServerResponse) => {
@@ -380,7 +524,10 @@ export function createHandler(
       // オリジンを持たない文書の枠と、ほかのサイトからの要求を断る
       if (from !== origin)
         throw new RequestError(403, "forbidden", "Origin が違います");
-      const body = await readBody(request);
+      const body = await readBody(
+        request,
+        root === "comments" ? MAX_COMMENT_BYTES : MAX_BODY_BYTES,
+      );
       if (url.pathname === "/open")
         return sendJson(response, 200, await openTarget(body.target));
       if (url.pathname === "/open-link")
@@ -393,6 +540,10 @@ export function createHandler(
       }
       if (url.pathname === "/task")
         return sendJson(response, 200, await saveTask(body));
+      if (root === "comments" && segments.length === 2) {
+        const result = await changeComments(id, body);
+        if (result) return sendJson(response, 200, result);
+      }
     } else if (request.method === "GET") {
       if (url.pathname === "/pane") {
         response
@@ -408,6 +559,20 @@ export function createHandler(
         return sendJson(response, 200, documents.list());
       if (url.pathname === "/layout")
         return sendJson(response, 200, await layout.read());
+      if (url.pathname === "/comments")
+        return sendJson(
+          response,
+          200,
+          await viewComments(url.searchParams.get("document")),
+        );
+      if (root === "comment-images" && segments.length === 2) {
+        const image = await comments.image(id);
+        if (image) {
+          const content = await readFile(image.path);
+          response.writeHead(200, { "content-type": image.type }).end(content);
+          return;
+        }
+      }
       if (url.pathname === "/changes") return sendChanges(response);
       const asset = root === "assets" ? web.assets.get(id) : undefined;
       if (asset && segments.length === 2) {
@@ -441,7 +606,11 @@ export function createHandler(
   return async (request, response) => {
     try {
       await route(request, response);
-    } catch (error) {
+    } catch (thrown) {
+      const error =
+        thrown instanceof CommentError
+          ? new RequestError(422, "comment", thrown.message)
+          : thrown;
       if (response.headersSent) {
         response.destroy();
         return;
