@@ -174,7 +174,8 @@ export class Trail {
       ["q", query],
     ] as const) {
       const next: [string, string][] = [...values, [name, value]];
-      if (value && encodeURIComponent(format(next)).length <= LOCATION_LIMIT)
+      const written = new URLSearchParams({ l: format(next) }).toString();
+      if (value && written.length - "l=".length <= LOCATION_LIMIT)
         values.push([name, value]);
     }
     return format(values);

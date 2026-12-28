@@ -273,7 +273,8 @@ export function createHandler({
   const isKnown = async (file: string) => {
     if (documents.list().some((document) => document.path === file))
       return true;
-    if ((await opened.read()).includes(file)) return true;
+    // 記録を読めなくても、一覧にあるファイルは開ける
+    if (await opened.has(file).catch(() => false)) return true;
     const data = await workspaces.read();
     return data.workspaces.some(({ entries }) =>
       entries.some((entry) => entry.path === file),

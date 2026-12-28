@@ -217,6 +217,20 @@ describe("文書を開く", () => {
     expect((await store.read()).active).not.toBe(other.id);
     expect(await known("page.html")).toBe(200);
     expect(await known("other file.md")).toBe(403);
+    // 最近の文書から外れても、開いたことは残る
+    await opened.add(file("other file.md"));
+    for (let count = 0; count < 25; count += 1)
+      await opened.add(`/${count}.md`);
+    expect(await opened.read()).not.toContain(file("other file.md"));
+    expect(await known("other file.md")).toBe(200);
+    // 開いたことの記録が壊れていても、一覧にあれば開ける
+    await writeFile(file("listed.md"), "# Listed\n");
+    await store.add([file("listed.md")], { workspace: other.id, limit: null });
+    const record = path.join(root, "data/opened.json");
+    const before = await readFile(record);
+    await writeFile(record, "{");
+    expect(await known("listed.md")).toBe(200);
+    await writeFile(record, before);
   });
 
   it("開けないものを、理由の符号で断る", async () => {
