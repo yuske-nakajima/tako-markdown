@@ -12,7 +12,8 @@ interface Draft {
   text: string;
   images: Upload[];
 }
-const drafts = new Map<string, Draft>();
+/** 送っている間に次を書き始めることがあるので、1 つの名前に複数を持つ。先頭を欄に出す。 */
+const drafts = new Map<string, Draft[]>();
 
 const readImage = (file: File) =>
   new Promise<Upload>((resolve, reject) => {
@@ -46,8 +47,16 @@ export function createComposer(options: {
   onNotice: (text: string) => void;
   onCancel?: () => void;
 }): Composer {
-  const draft = drafts.get(options.key) ?? { text: "", images: [] };
-  drafts.set(options.key, draft);
+  const kept = drafts.get(options.key) ?? [];
+  drafts.set(options.key, kept);
+  const draft = kept[0] ?? { text: "", images: [] };
+  const keep = () => {
+    if (!kept.includes(draft)) kept.push(draft);
+  };
+  const release = () => {
+    if (kept.includes(draft)) kept.splice(kept.indexOf(draft), 1);
+  };
+  keep();
   const area = element("textarea");
   area.value = draft.text;
   area.placeholder = options.placeholder;
@@ -130,7 +139,7 @@ export function createComposer(options: {
       picker,
       options.onCancel
         ? button(messages.cancel, () => {
-            drafts.delete(options.key);
+            release();
             options.onCancel?.();
           })
         : null,
@@ -150,17 +159,22 @@ export function createComposer(options: {
     sending = true;
     // 送る間に書き足したものを失わないようにする
     area.readOnly = true;
+    release();
     update();
     options
       .onSubmit(area.value, draft.images)
       .then(() => {
-        drafts.delete(options.key);
         draft.text = "";
         draft.images = [];
         area.value = "";
-      }, options.onError)
+      })
+      .catch((error) => {
+        // 次を書いていれば、その後ろに残す
+        keep();
+        options.onError(error);
+      })
       .finally(() => {
-        drafts.set(options.key, draft);
+        if (kept.length === 0) keep();
         sending = false;
         area.readOnly = false;
         update();

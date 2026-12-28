@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { reviewRequest } from "../src/agent.js";
 import { anchorAt, locateAnchor } from "../src/anchor.js";
 import { CommentStore } from "../src/comment-store.js";
+import { dataDirectory } from "../src/data-directory.js";
 import { collectImages, viewThread } from "../src/reply.js";
 import { followReview, separateArguments } from "../src/review.js";
 import { SharedFile } from "../src/shared-file.js";
@@ -46,6 +47,18 @@ describe("文章の探し直し", () => {
       locateAnchor("まったく違う内容の文書がここにある", saved),
     ).toBeNull();
   });
+});
+
+it("データの場所を、tako と同じ決め方で探す", () => {
+  expect(
+    dataDirectory({ TAKO_PLUGIN_DATA: "/a", TAKO_RUNTIME_FILE: "/b/c.json" }),
+  ).toBe("/a");
+  expect(dataDirectory({ TAKO_RUNTIME_FILE: "/b/c.json" })).toBe(
+    path.resolve("/b/data/markdown"),
+  );
+  expect(dataDirectory({})).toBe(
+    path.join(os.homedir(), ".tako/data/markdown"),
+  );
 });
 
 describe("共有するファイル", () => {
@@ -180,6 +193,43 @@ describe("待っているコマンド", () => {
     expect((await other.read()).reviews).toHaveLength(1);
     await other.finishReview(review.id);
     await expect(readFile(beat)).rejects.toThrow();
+  });
+
+  it("ほかの会話が待ち始めたことを、レビューの終わりと区別する", async () => {
+    const events: string[] = [];
+    const follow = (name: string) =>
+      followReview(new CommentStore(path.join(root, "data")), file, {
+        session: name,
+        print: (added) =>
+          events.push(...added.map(({ event }) => `${name}: ${event}`)),
+      });
+    const reviews = async () => (await store.read()).reviews;
+    const first = follow("a");
+    await vi.waitFor(async () => expect(await reviews()).toHaveLength(1));
+    const second = follow("b");
+    await first;
+    expect(events).toEqual(["a: replaced"]);
+    const [review] = await reviews();
+    expect(review?.session).toBe("b");
+    await store.finishReview(review?.id ?? "");
+    await second;
+    expect(events).toEqual(["a: replaced", "b: finished"]);
+  });
+
+  it("待ち始める前に止められたら終わり、ないファイルは断る", async () => {
+    const options = { session: "s", print: () => {} };
+    await followReview(store, file, {
+      ...options,
+      signal: AbortSignal.abort(),
+    });
+    expect((await store.read()).reviews).toEqual([]);
+    const gone = path.join(root, "gone.md");
+    await expect(followReview(store, gone, options)).rejects.toThrow(
+      "File not found",
+    );
+    await expect(
+      store.create(gone, null, { kind: "agent" }, "x"),
+    ).rejects.toThrow("File not found");
   });
 
   it("once は、外れた文章の知らせだけでは終わらない", async () => {

@@ -15,11 +15,22 @@ import { button, element } from "./dom.js";
 import { reasonOf, request } from "./request.js";
 import { sendTakoMessage } from "./tako-message.js";
 
+/** 書いている途中の新しいコメント。 */
+interface NewComment {
+  anchor: Anchor | null;
+  composer: Composer;
+}
+
+/** コマンドが止まったことや、考えている時間が過ぎたことは、保存の変化では知らされない。 */
+const REFRESH_MS = 15_000;
+
 /** 会話に送る文と、その中のコメント。 */
 interface Outgoing {
   thread: string;
   comment: string;
   message: string;
+  /** 待っているコマンドが受け取るので、送らなくてよいか。 */
+  reviewing: boolean;
 }
 
 const EMPTY: CommentsView = {
@@ -71,7 +82,8 @@ export class CommentsPanel {
   #active: string | null = null;
   /** 文書の中で文章が見つかったスレッド。文書に出てくる順。届くまでは null。 */
   #placed: string[] | null = null;
-  #draft: { anchor: Anchor | null; composer: Composer } | null = null;
+  #draft: NewComment | null = null;
+  #stale: ReturnType<typeof setTimeout> | undefined;
   #showsResolved = false;
   readonly #cards = new Map<string, Card>();
   /** 会話に送っている途中の、スレッドごとのコメントの数。 */
@@ -134,7 +146,11 @@ export class CommentsPanel {
 
   setOpen(open: boolean): void {
     this.#root.hidden = !open;
-    if (open) this.#host.onOpen();
+    if (open) {
+      this.#host.onOpen();
+      // 文書が消えたことは、保存の変化では知らされない
+      this.#run(() => this.refresh());
+    }
     if (!open) {
       this.#fresh.clear();
       this.#setActive(null);
@@ -161,6 +177,11 @@ export class CommentsPanel {
     );
     if (current !== this.#latest) return;
     this.#view = view;
+    clearTimeout(this.#stale);
+    if (view.files.some(({ reviewing, thinking }) => reviewing || thinking))
+      this.#stale = setTimeout(() => {
+        void this.refresh().catch(() => {});
+      }, REFRESH_MS);
     this.#draw();
     this.#sendThreads();
     this.#host.onFiles(view.files);
@@ -180,7 +201,8 @@ export class CommentsPanel {
     const composer = createComposer({
       key: `new:${document.path}`,
       placeholder: messages.commentPlaceholder,
-      onSubmit: (text, images) => this.#create(document.id, text, images),
+      onSubmit: (text, images) =>
+        this.#create(document.id, draft, text, images),
       onError: (error) => this.#fail(error),
       onNotice: (text) => this.#host.notice(text),
       onCancel: () => {
@@ -188,7 +210,8 @@ export class CommentsPanel {
         this.#draw();
       },
     });
-    this.#draft = { anchor, composer };
+    const draft: NewComment = { anchor, composer };
+    this.#draft = draft;
     this.#compose.replaceChildren(
       element("blockquote", {}, anchor?.exact.trim() ?? messages.wholeDocument),
       composer.form,
@@ -221,17 +244,21 @@ export class CommentsPanel {
 
   async #create(
     document: string,
+    draft: NewComment,
     text: string,
     images: Upload[],
   ): Promise<void> {
     const sent = await request<Outgoing>("/comments/create", {
       document,
-      anchor: this.#draft?.anchor ?? null,
+      anchor: draft.anchor,
       text,
       images,
     });
-    this.#draft = null;
-    this.#active = sent.thread;
+    // 送る間に、次のコメントを書き始めていることがある
+    if (this.#draft === draft) {
+      this.#draft = null;
+      this.#active = sent.thread;
+    }
     this.#afterWriting(sent);
   }
 
@@ -243,7 +270,7 @@ export class CommentsPanel {
 
   /** 待っているコマンドがなければ、tako の会話に送る。 */
   #afterWriting(sent: Outgoing): void {
-    if (!this.#view.review) this.#run(() => this.#deliver(sent));
+    if (!sent.reviewing) this.#run(() => this.#deliver(sent));
     this.#run(() => this.refresh());
   }
 
@@ -572,7 +599,24 @@ export class CommentsPanel {
           "ul",
           {},
           ...listed.map((file) =>
-            element("li", { title: file.path }, this.#drawFile(file)),
+            element(
+              "li",
+              { title: file.path },
+              this.#drawFile(file),
+              // 開けないので、スレッドを 1 つずつは片付けられない
+              file.missing &&
+                button(
+                  "✓",
+                  () =>
+                    this.#run(async () => {
+                      await request("/comments/resolve-file", {
+                        path: file.path,
+                      });
+                      await this.refresh();
+                    }),
+                  { name: messages.resolveFile },
+                ),
+            ),
           ),
         ),
       );
@@ -580,10 +624,19 @@ export class CommentsPanel {
   }
 
   #drawFile(file: CommentedFile): HTMLButtonElement {
-    const opened = button(file.name, () => this.#host.openFile(file.path));
+    const opened = button(
+      file.name,
+      () => {
+        this.#host.openFile(file.path);
+        // 消えていたら、片付ける操作を出す
+        this.#run(() => this.refresh());
+      },
+      { className: "file" },
+    );
     opened.append(
       element("span", {}, String(file.open)),
       file.thinking ? element("span", {}, messages.thinking) : "",
+      file.missing ? element("span", {}, messages.gone) : "",
     );
     opened.toggleAttribute("data-unread", file.unread > 0);
     return opened;

@@ -39,7 +39,7 @@ When the user asks to review a document together, run this in the background and
 npx -y @yuske-nakajima/tako-markdown review /work/docs/plan.md --brief
 ```
 
-It prints one line for each comment and exits when the user finishes the review. Monitor stops after 30 minutes; start it again, and unanswered comments are delivered again.
+It prints one line for each comment and exits when the user finishes the review. A `replaced` event means another conversation took over waiting; the review is not finished, so do not start it again. Monitor stops after 30 minutes; start it again, and unanswered comments are delivered again.
 
 ## Lists
 

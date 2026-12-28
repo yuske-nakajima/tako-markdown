@@ -363,6 +363,7 @@ export function createHandler({
         unread: 0,
         thinking: false,
         reviewing: false,
+        missing: false,
       };
       files.set(file, added);
       return added;
@@ -375,6 +376,12 @@ export function createHandler({
       if (deliveryOf(thread) === "thinking") file.thinking = true;
     }
     for (const review of reviews) fileOf(review.path).reviewing = true;
+    await Promise.all(
+      [...files.values()].map(async (file) => {
+        const info = await stat(file.path).catch(() => null);
+        file.missing = !info?.isFile();
+      }),
+    );
     const review = reviews.find((item) => item.path === key);
     return {
       path: key,
@@ -385,8 +392,11 @@ export function createHandler({
   };
 
   /** 会話に送る文。送れたら、画面が comment を添えて知らせる。 */
-  const outgoing = (thread: Thread) => ({
+  const outgoing = async (thread: Thread) => ({
     thread: thread.id,
+    reviewing: (await comments.read()).reviews.some(
+      (review) => review.path === thread.path,
+    ),
     comment: thread.comments.at(-1)?.id ?? "",
     message: commentMessage(thread),
   });
@@ -431,6 +441,11 @@ export function createHandler({
         return outgoing(await comments.get(threadId()));
       case "resolve":
         await comments.resolve(threadId(), body.resolved !== false);
+        return {};
+      case "resolve-file":
+        if (typeof body.path !== "string")
+          throw new RequestError(400, "invalid", "文書を指定してください");
+        await comments.resolveAll(body.path);
         return {};
       case "see":
         await comments.see(threadId());

@@ -185,6 +185,7 @@ describe("importZatto", () => {
         { id: "x", entryId: "e1", comments: [{ author: null }] },
         { ...good, id: "y", createdAt: "昨日" },
         { ...good, id: "z", comments: [] },
+        { ...good, id: "v", anchor: { exact: "先に" } },
         { ...good, id: "w", comments: [{ id: "c", author: user, body: 1 }] },
         good,
       ],
@@ -192,7 +193,7 @@ describe("importZatto", () => {
     expect(await importZatto(lists, comments, zatto)).toMatchObject({
       files: 3,
       threads: 1,
-      lostThreads: 5,
+      lostThreads: 6,
       lostImages: 1,
     });
   });

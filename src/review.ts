@@ -7,7 +7,7 @@ import {
   describeUnlinked,
   RELINK_GUIDE,
 } from "./agent.js";
-import { CommentStore, findUnlinked } from "./comment-store.js";
+import { CommentStore, findUnlinked, requireFile } from "./comment-store.js";
 import type { Thread } from "./comments.js";
 import { dataDirectory } from "./data-directory.js";
 import { documentKey } from "./document-text.js";
@@ -20,7 +20,7 @@ export const REVIEW_USAGE = `使い方:
   tako-markdown review reply <thread-id> <本文> [--attach <画像>]... [--quote <文章>] [--session <id>]
   tako-markdown review relink <thread-id> (--quote <文章> | --detach)
 
-<file> への利用者のコメントを待ち、書かれるたびに 1 行の JSON で出します。利用者がレビューを終えると終わります。
+<file> への利用者のコメントを待ち、書かれるたびに 1 行の JSON で出します。利用者がレビューを終えるか、ほかの会話が同じ文書を待ち始めると終わります。
 返事のないコメントは、起動し直すともう一度出します。
   --once    最初に届いた分を読みやすい形で出して終わる
   --brief   スレッドの ID と、コメントの初めだけを出す
@@ -31,13 +31,18 @@ const EDIT_SETTLE_MS = 3_000;
 const BRIEF_LENGTH = 120;
 
 interface Report {
-  event: "comment" | "unlinked" | "finished";
+  event: "comment" | "unlinked" | "finished" | "replaced";
   threads: Thread[];
 }
 
 function brief(file: string, { event, threads }: Report) {
   const base = { event, file: path.basename(file) };
   if (event === "finished") return { ...base, openThreads: threads.length };
+  if (event === "replaced")
+    return {
+      ...base,
+      next: "Another conversation now waits for comments on this document. The user has not finished the review.",
+    };
   if (event === "unlinked")
     return {
       ...base,
@@ -63,9 +68,11 @@ function readable(file: string, reports: Report[]): string {
     lines.push(
       event === "finished"
         ? `利用者がレビューを終えました。未解決のスレッドは ${threads.length} 件です: ${file}`
-        : event === "unlinked"
-          ? `コメントした文章を探せなくなりました: ${file}`
-          : `利用者のコメント: ${file}`,
+        : event === "replaced"
+          ? `ほかの会話がこの文書のコメントを待ち始めたので、待つのをやめました。レビューは終わっていません: ${file}`
+          : event === "unlinked"
+            ? `コメントした文章を探せなくなりました: ${file}`
+            : `利用者のコメント: ${file}`,
     );
     for (const { id, anchor, comments } of threads) {
       lines.push(
@@ -103,6 +110,7 @@ export async function followReview(
     onStart?(): void;
   },
 ): Promise<void> {
+  await requireFile(file);
   const client = agentAuthor().client;
   const key = await documentKey(file);
   const review = await store.startReview(file, options.session, client);
@@ -134,10 +142,14 @@ export async function followReview(
       if (added.length > 0) reports.push({ event: "unlinked", threads: added });
     }
     if (!reviews.some(({ id }) => id === review.id))
-      reports.push({
-        event: "finished",
-        threads: threads.filter(({ resolved }) => !resolved),
-      });
+      reports.push(
+        (await store.wasReplaced(review.id))
+          ? { event: "replaced", threads: [] }
+          : {
+              event: "finished",
+              threads: threads.filter(({ resolved }) => !resolved),
+            },
+      );
     return reports;
   };
 
@@ -146,6 +158,8 @@ export async function followReview(
   options.onStart?.();
   try {
     await new Promise<void>((resolve, reject) => {
+      // 待ち始めるまでの間に届いた合図は、event では知らされない
+      if (options.signal?.aborted) return resolve();
       let running = Promise.resolve();
       let ended = false;
       const held: Report[] = [];
@@ -166,7 +180,9 @@ export async function followReview(
             options.print([...reports, ...held.splice(0)]);
             if (
               options.once ||
-              reports.some(({ event }) => event === "finished")
+              reports.some(
+                ({ event }) => event === "finished" || event === "replaced",
+              )
             ) {
               ended = true;
               resolve();

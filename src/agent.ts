@@ -116,7 +116,7 @@ export function reviewRequest(file: string): string {
     "In Claude Code, start it with the Monitor tool and add --brief: each comment then notifies you with its thread id, and you read the whole thread with get_comment_thread. Monitor stops after 30 minutes; start it again, and unanswered comments are delivered again.",
     "Each JSON line it prints is a comment I wrote. Read the document and any attached images, then answer in that thread with reply_comment_thread, or with:",
     `${cli} review reply <thread-id> '<reply>'`,
-    "The command exits when I finish the review. If you cannot read output while a command is running, add --once and run it again after each reply.",
+    "The command exits when I finish the review, or with a replaced event when another conversation starts waiting on this file. If you cannot read output while a command is running, add --once and run it again after each reply.",
     RELINK_GUIDE,
     REPLY_GUIDE,
   ].join("\n");

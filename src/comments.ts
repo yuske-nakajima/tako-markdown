@@ -130,6 +130,8 @@ export interface CommentedFile {
   unread: number;
   thinking: boolean;
   reviewing: boolean;
+  /** 消えたか移されて、開けないか。 */
+  missing: boolean;
 }
 
 export interface CommentsView {

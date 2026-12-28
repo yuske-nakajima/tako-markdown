@@ -5,6 +5,7 @@ import {
   readFile,
   rename,
   symlink,
+  unlink,
   writeFile,
 } from "node:fs/promises";
 import { createServer, request as httpRequest, type Server } from "node:http";
@@ -617,6 +618,39 @@ describe("コメント", () => {
     seen = await view(id);
     expect(seen.threads[0]).toMatchObject({ unread: false, resolved: true });
     expect(seen.files).toMatchObject([{ open: 0, resolved: 1, unread: 0 }]);
+  });
+
+  it("待っているコマンドがあるかを、書いたあとに確かめて返す", async () => {
+    const { body } = await open("docs/plan.md");
+    const write = async () =>
+      (
+        await post("/comments/create", {
+          document: body.document.id,
+          text: "a",
+        })
+      ).json();
+    expect(await write()).toMatchObject({ reviewing: false });
+    const { id } = await comments.startReview(
+      body.document.path,
+      "s",
+      undefined,
+    );
+    expect(await write()).toMatchObject({ reviewing: true });
+    await comments.finishReview(id);
+  });
+
+  it("消えた文書のコメントを、まとめて片付けられる", async () => {
+    const { body } = await open("docs/plan.md");
+    const { id, path: file } = body.document;
+    await comments.create(file, null, { kind: "agent" }, "a");
+    expect((await view(id)).files).toMatchObject([
+      { missing: false, unread: 1 },
+    ]);
+    await unlink(file);
+    const { files } = await view(id);
+    expect(files).toMatchObject([{ missing: true, unread: 1 }]);
+    await post("/comments/resolve-file", { path: files[0].path });
+    expect((await view(id)).files).toMatchObject([{ open: 0, unread: 0 }]);
   });
 
   it("形の違うコメントと、ほかのサイトからのコメントを断る", async () => {

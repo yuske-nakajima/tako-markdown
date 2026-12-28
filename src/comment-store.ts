@@ -65,7 +65,10 @@ export function isThread(value: unknown): value is Thread {
     typeof thread.path === "string" &&
     typeof thread.resolved === "boolean" &&
     typeof thread.createdAt === "number" &&
-    (thread.anchor === null || typeof thread.anchor?.exact === "string") &&
+    (thread.anchor === null ||
+      (typeof thread.anchor?.exact === "string" &&
+        typeof thread.anchor.prefix === "string" &&
+        typeof thread.anchor.suffix === "string")) &&
     Array.isArray(thread.comments) &&
     thread.comments.length > 0 &&
     thread.comments.every(
@@ -106,6 +109,12 @@ export function isImage(type: string, bytes: Buffer): type is ImageType {
     Object.hasOwn(IMAGE_EXTENSIONS, type) &&
     SIGNATURES[type as ImageType](bytes)
   );
+}
+
+/** @throws 名前の打ち間違いのように、ファイルがないとき */
+export async function requireFile(file: string): Promise<void> {
+  const info = await stat(file).catch(() => null);
+  if (!info?.isFile()) throw new CommentError(`File not found: ${file}`);
 }
 
 function checkBody(body: string, uploads: Upload[]): void {
@@ -183,6 +192,7 @@ export class CommentStore {
     uploads: Upload[] = [],
   ): Promise<Thread> {
     checkBody(body, uploads);
+    await requireFile(file);
     const key = await documentKey(file);
     let anchor: Anchor | null = null;
     let drawn = false;
@@ -258,6 +268,14 @@ export class CommentStore {
     });
   }
 
+  /** 文書のすべてのスレッドを解決済みにする。 */
+  resolveAll(key: string): Promise<void> {
+    return this.#shared.update((data) => {
+      for (const thread of data.threads)
+        if (thread.path === key) thread.resolved = true;
+    });
+  }
+
   see(id: string): Promise<Thread> {
     return this.#change(id, (thread) => {
       const last = thread.comments.at(-1)?.createdAt ?? 0;
@@ -305,7 +323,8 @@ export class CommentStore {
       const kept = data.reviews.filter(
         (item) => item.path !== review.path && isAlive(item.pid),
       );
-      removed = data.reviews.filter((item) => !kept.includes(item));
+      // 同じ文書を待つコマンドの印は残し、置き換えられたと知らせる
+      removed = data.reviews.filter(({ pid }) => !isAlive(pid));
       data.reviews = [...kept, review];
     });
     await Promise.all(removed.map(({ id }) => this.#removeBeat(id)));
@@ -336,13 +355,16 @@ export class CommentStore {
   async finishReview(id: string): Promise<void> {
     clearInterval(this.#beating.get(id));
     this.#beating.delete(id);
-    const isKnown = await this.#shared.update((data) => {
-      const rest = data.reviews.filter((item) => item.id !== id);
-      const found = rest.length < data.reviews.length;
-      data.reviews = rest;
-      return found;
+    // 記録より先に印を消し、置き換えられたのと見分けられるようにする
+    await this.#removeBeat(id);
+    await this.#shared.update((data) => {
+      data.reviews = data.reviews.filter((item) => item.id !== id);
     });
-    if (isKnown) await this.#removeBeat(id);
+  }
+
+  /** 記録の消えた待ち受けが、同じ文書を待つほかのコマンドに置き換えられたのか。 */
+  async wasReplaced(id: string): Promise<boolean> {
+    return (await stat(path.join(this.#beats, id)).catch(() => null)) !== null;
   }
 
   /** @returns 保存した画像の場所。コメントに付いていないものは null */

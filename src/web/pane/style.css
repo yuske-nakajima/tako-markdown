@@ -396,13 +396,19 @@ iframe.loading {
   color: var(--tako-color-text);
 }
 
-#comments .foot li button {
+#comments .foot li {
   display: flex;
-  gap: var(--tako-space-sm);
-  width: 100%;
+  gap: var(--tako-space-xs);
 }
 
-#comments .foot li button[data-unread] {
+#comments .file {
+  display: flex;
+  flex: 1;
+  gap: var(--tako-space-sm);
+  min-width: 0;
+}
+
+#comments .file[data-unread] {
   border-color: var(--tako-color-danger);
 }
 
