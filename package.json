@@ -1,17 +1,17 @@
 {
-  "name": "@yuske-nakajima/tako-example",
+  "name": "@yuske-nakajima/tako-markdown",
   "version": "0.1.0",
-  "description": "An example plugin for tako: one tool, one view in the conversation, and one page in the pane.",
+  "description": "The markdown plugin for tako.",
   "type": "module",
   "license": "MIT",
   "author": "yuske-nakajima",
-  "homepage": "https://github.com/yuske-nakajima/tako-plugin-template#readme",
+  "homepage": "https://github.com/yuske-nakajima/tako-markdown#readme",
   "bugs": {
-    "url": "https://github.com/yuske-nakajima/tako-plugin-template/issues"
+    "url": "https://github.com/yuske-nakajima/tako-markdown/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/yuske-nakajima/tako-plugin-template.git"
+    "url": "git+https://github.com/yuske-nakajima/tako-markdown.git"
   },
   "keywords": [
     "tako",
@@ -23,7 +23,7 @@
     "node": ">=22.22.0"
   },
   "bin": {
-    "tako-example": "dist/cli.js"
+    "tako-markdown": "dist/cli.js"
   },
   "files": [
     "dist",
@@ -34,13 +34,12 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "build": "node scripts/clean-dist.mjs && tsc -p tsconfig.build.json && vite build --mode pane && vite build --mode message",
+    "build": "node scripts/clean-dist.mjs && tsc -p tsconfig.build.json && vite build --mode pane && vite build --mode document && vite build --mode diagram",
     "check": "biome check .",
     "check:plugin": "pnpm run build && tako-plugin-check .",
     "check:public": "node scripts/public-check/cli.mjs file",
     "dev:plugin": "pnpm run build && node scripts/dev-plugin.mjs",
     "format": "biome check --write .",
-    "init:plugin": "node scripts/init/cli.mjs",
     "prepare": "git config --local core.hooksPath .githooks",
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/web",
@@ -49,6 +48,9 @@
   "dependencies": {
     "@modelcontextprotocol/server": "2.6.0",
     "@yuske-nakajima/tako-plugin-kit": "0.6.0",
+    "entities": "9.0.0",
+    "highlight.js": "11.12.0",
+    "marked": "18.4.2",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -56,7 +58,10 @@
     "@modelcontextprotocol/client": "2.6.0",
     "@modelcontextprotocol/core": "2.6.0",
     "@modelcontextprotocol/ext-apps": "2.2.0",
+    "@types/jsdom": "30.0.0",
     "@types/node": "26.6.12",
+    "jsdom": "31.3.0",
+    "mermaid": "12.4.1",
     "typescript": "7.1.2",
     "vite": "8.4.4",
     "vite-plugin-singlefile": "2.3.4",

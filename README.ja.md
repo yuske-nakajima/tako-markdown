@@ -1,69 +1,45 @@
-# tako-plugin-template
+# tako-markdown
 
 [English](./README.md)
 
-[tako](https://github.com/yuske-nakajima/tako) のプラグインを作るためのテンプレートリポジトリです。そのまま動く小さなプラグインが入っています。
+[tako](https://github.com/yuske-nakajima/tako) のプラグインです。tako は、Claude のセッションを動かし、画面を足していく手元のアプリです。
 
-| 内容 | 場所 |
-| --- | --- |
-| ツール `show_message` と、会話の中の画面 | `src/mcp.ts`、`src/web/message/` |
-| tako のペインに出し、Claude が指し示せるページ | `src/server.ts`、`src/web/pane/` |
-| Claude に使いどころを伝えるスキル | `skills/example/` |
-| Claude Code と tako の宣言 | `.claude-plugin/`、`.tako-plugin/`、`.mcp.json` |
-| 公開してはいけない情報の検査、CI、npm への公開 | `.githooks/`、`scripts/`、`.github/workflows/` |
+## 入れ方
 
-## プラグインを作り始める
+```bash
+npx @yuske-nakajima/tako plugin add https://github.com/yuske-nakajima/tako-markdown.git
+```
 
-[mise](https://mise.jdx.dev/) と [GitHub CLI](https://cli.github.com/) が要ります。
+## 増えるもの
 
-1. GitHub の[メールの設定](https://github.com/settings/emails)で「Keep my email addresses private」を有効にします。新しいリポジトリの最初のコミットは GitHub が作り、そこに実際のメールが入ると CI に失敗します
+- ペイン「Markdown」が、Markdown と HTML のファイルを表示します。表、タスクリスト、Mermaid の図を描き、tako の明暗に合わせ、ファイルが変わると読み直します。Windows では開きません
+- Claude がそこでファイルを開き、行、見出し、引用した文章を光らせます。たとえば「docs/plan.md を見せて、リリースの部分を指して」と頼みます
+- 文書どうしのリンクは、ペインの中で開きます。ブラウザーの戻る・進むで、読んだ場所を行き来できます。目次、読みやすい幅、図の拡大、コードの色分けがあり、タスクリストのチェックはファイルに書き込みます
+- ファイルをワークスペースに分けて並べます。一覧、フォルダー、お気に入りで見せ、並べ替え、すべてのファイルからの検索、文書の中の検索（⌘F / Ctrl+F）ができます。一覧から外しても、ファイルは消えません
+- 文章を選んでコメントできます。コメントは文章が少し変わっても付いていき、画像も付けられます。Claude はスレッドに返事をし、「docs/plan.md を一緒にレビューして」と頼むと、コメントが届くたびに答えます
+- Claude が使うツールで、ファイルを足し、並べ、ワークスペースに振り分けます。振り分けの方針は、ワークスペースのメニューの「名前と振り分け」に書けます
 
-2. このテンプレートから `tako-<name>` という名前のリポジトリを作り、clone します
+## zatto から移る
 
-   ```bash
-   gh repo create tako-<name> --template yuske-nakajima/tako-plugin-template --public --clone
-   ```
+ワークスペースのメニュー（…）の「zatto から取り込む…」が、[zatto](https://github.com/yuske-nakajima/zatto) のワークスペース、お気に入り、振り分け、コメントを写します。zatto のデータは変わりません。もう一度行っても、すでに写したものは飛ばします。
 
-3. リポジトリの中で、道具と依存を入れます。Git のフックも有効になります
+## データと安全
 
-   ```bash
-   mise install
-   pnpm install
-   ```
+一覧、コメント、画像は、このマシンの `~/.tako/data/markdown` に保存します。一覧は、変える前の内容を 20 回分まで `backups` に残します。
 
-4. 例の名前を付け替えます。名前、npm のスコープ、URL は、リモートの `origin` から決まります。README も差し替えます。メールが noreply でなければ、このリポジトリだけに GitHub の noreply のメールを設定します
-
-   ```bash
-   pnpm run init:plugin
-   ```
-
-   公開するには、npm のスコープが自分のものである必要があります。npm の名前がリポジトリの持ち主と違うときは、`pnpm run init:plugin --scope <npm の名前>` のように渡します
-
-5. 公開してはいけない語の一覧を、`~/.config/tako-dev/private-terms.txt` に 1 行 1 語で用意します。一覧がないとコミットに失敗します。この検査だけを省くには、`git config --local tako.privateTerms skip` を実行します
-
-6. 結果をコミットします。GitHub の設定と最初の公開は、[docs/releasing.md](./docs/releasing.md) のとおりに進めます
-
-宣言は、npm のパッケージを `npx` で動かします。Windows では、tako がプラグインのサーバーを `npx` で起動できないため、ペインは開きません。ツールと会話の中の画面は、サーバーを使いません。
+文書は信頼できない入力として扱います。オリジンを持たない枠で表示するので、HTML のスクリプトはプラグインの操作を呼べません。Markdown のスクリプトは動きません。文書が使えるのは、文書のディレクトリーとその下にある画像、動画、スタイル、スクリプト、フォントだけで、JSON などのデータのファイルは読めません。Web のファイルは読み込みます。
 
 ## 開発
 
 ```bash
+mise install
+pnpm install
 pnpm run dev:plugin
 npx @yuske-nakajima/tako plugin link .dev-plugin
 ```
 
-宣言は npm の公開版を動かします。`dev:plugin` は、ビルドしてから、手元のビルドを動かす宣言に書き換えた写しを `.dev-plugin/` に作ります。変更したら、もう一度実行して tako を起動し直します。
-
-| コマンド | 内容 |
-| --- | --- |
-| `pnpm run check` | 書き方と整形を調べる |
-| `pnpm run typecheck` | 型を調べる |
-| `pnpm run test` | テストを動かす |
-| `pnpm run check:plugin` | ビルドし、tako と同じように起動して、tako の約束事に沿っているかを調べる |
-| `pnpm run verify:package` | npm の配布物を別のディレクトリーに入れて、同じ検査をする |
-| `pnpm run check:public <file>` | Issue や PR に投稿する文を、投稿の前に調べる |
-
-宣言の書き方は、[プラグインの作り方](https://github.com/yuske-nakajima/tako/blob/main/docs/plugins.md) と [tako-plugin-kit の README](https://github.com/yuske-nakajima/tako/blob/main/packages/tako-plugin-kit/README.ja.md) にあります。
+`dev:plugin` は、手元のビルドを動かす写しを作ります。変更したら、もう一度実行して tako を起動し直します。
+公開の手順は [docs/releasing.md](./docs/releasing.md) にあります。
 
 Anthropic の公式製品ではなく、Anthropic の提携製品でもありません。
 

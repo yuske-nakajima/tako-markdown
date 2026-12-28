@@ -1,28 +1,29 @@
 {
   "contract": 1,
-  "access": "read",
+  "access": "write",
+  "data": true,
   "server": {
     "command": "npx",
     "args": [
       "-y",
-      "@yuske-nakajima/tako-example@0.1.0",
+      "@yuske-nakajima/tako-markdown@0.1.0",
       "server"
     ]
   },
   "views": [
     {
       "path": "/pane",
-      "title": "Example"
+      "title": "Markdown"
     }
   ],
   "navigate": {
-    "method": "example.navigate",
+    "method": "markdown.navigate",
     "styles": [
       "pulse"
     ]
   },
   "highlight": {
-    "method": "example.highlight",
+    "method": "markdown.highlight",
     "styles": [
       "pulse",
       "trace",

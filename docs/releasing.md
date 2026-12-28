@@ -66,7 +66,7 @@ npm の Trusted Publisher は、公開済みのパッケージにだけ登録で
    | --- | --- |
    | Publisher | GitHub Actions |
    | Organization or user | `yuske-nakajima` |
-   | Repository | `tako-plugin-template` |
+   | Repository | `tako-markdown` |
    | Workflow filename | `release.yml` |
    | Environment | 空欄 |
    | Allowed actions | `npm publish` |
@@ -97,7 +97,7 @@ gh workflow run release.yml --ref main -f tag=v1.2.3
 再開できず次の版を待つ間に新しく入れる人には、前の版を指定してもらいます。タグは消しません。消すと、release-please が前の版からの変更を数えられなくなります。
 
 ```bash
-npx @yuske-nakajima/tako plugin add "https://github.com/yuske-nakajima/tako-plugin-template.git#v1.2.2"
+npx @yuske-nakajima/tako plugin add "https://github.com/yuske-nakajima/tako-markdown.git#v1.2.2"
 ```
 
 ## 依存の版

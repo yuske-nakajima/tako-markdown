@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { validateManifest } from "@yuske-nakajima/tako-plugin-kit";
 import { describe, expect, it } from "vitest";
+import { parseTarget } from "../src/place.js";
 
 const read = (file: string) =>
   readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
@@ -69,15 +70,19 @@ describe("宣言", () => {
     ]);
   });
 
-  it("スキルに書いた指し示しの対象が、ペインの画面にある", () => {
+  it("スキルに書いた指し示しの対象を、プラグインが読める", () => {
     const skill = read(`skills/${plugin.name}/SKILL.md`);
-    const targets = [...skill.matchAll(/^\| `([\w-]+)` \|/gm)].map(
-      ([, target]) => target,
+    const targets = [...skill.matchAll(/^\| .* \| `(.+)` \|$/gm)].map(
+      ([, target]) => target as string,
     );
-    const sections = [
-      ...read("src/web/pane/index.html").matchAll(/<section id="([\w-]+)"/g),
-    ].map(([, id]) => id);
     expect(targets.length).toBeGreaterThan(0);
-    expect(targets).toEqual(sections);
+    for (const target of targets)
+      expect(() => parseTarget(target), target).not.toThrow();
+  });
+
+  it("画面が、宣言した指し示しの処理を持つ", () => {
+    const pane = read("src/web/pane/main.ts");
+    for (const { method } of [manifest.navigate, manifest.highlight])
+      expect(pane).toContain(`"${method}":`);
   });
 });

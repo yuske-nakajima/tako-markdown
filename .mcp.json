@@ -1,10 +1,10 @@
 {
   "mcpServers": {
-    "tako-example": {
+    "tako-markdown": {
       "command": "npx",
       "args": [
         "-y",
-        "@yuske-nakajima/tako-example@0.1.0",
+        "@yuske-nakajima/tako-markdown@0.1.0",
         "mcp"
       ]
     }

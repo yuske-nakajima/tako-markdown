@@ -1,4 +1,7 @@
 body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
   margin: 0;
   background: var(--tako-color-background);
   color: var(--tako-color-text);
@@ -7,35 +10,429 @@ body {
   line-height: var(--tako-line-height-normal);
 }
 
-main {
-  display: grid;
-  gap: var(--tako-space-lg);
-  padding: var(--tako-space-lg);
+body > header:not([hidden]) {
+  display: flex;
+  gap: var(--tako-space-xs);
+  padding: var(--tako-space-sm);
+  border-bottom: 1px solid var(--tako-color-border);
 }
 
-h1,
-h2,
-p {
-  margin: 0;
-}
-
-h1 {
-  font-size: var(--tako-font-size-xl);
-}
-
-h2 {
-  font-size: var(--tako-font-size-md);
-}
-
-section {
-  padding: var(--tako-space-lg);
+body > header button {
+  min-width: 32px;
+  min-height: 32px;
   border: 1px solid var(--tako-color-border);
-  border-radius: var(--tako-radius-md);
+  border-radius: var(--tako-radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+body > header button[aria-pressed="true"] {
+  border-color: var(--tako-color-brand);
+  color: var(--tako-color-brand);
+}
+
+select {
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 var(--tako-space-sm);
+  border: 1px solid var(--tako-color-border);
+  border-radius: var(--tako-radius-sm);
+  background: var(--tako-color-surface);
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+}
+
+#content {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+#viewer {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+iframe.loading {
+  visibility: hidden;
+}
+
+#notice:not([hidden]) {
+  display: flex;
+  gap: var(--tako-space-sm);
+  align-items: flex-start;
+  padding: var(--tako-space-sm) var(--tako-space-md);
+  border-top: 1px solid var(--tako-color-border);
   background: var(--tako-color-surface);
 }
 
-output,
-code {
-  font-family: var(--tako-font-mono);
+#notice p {
+  flex: 1;
+  margin: 0;
   overflow-wrap: anywhere;
+}
+
+#notice button {
+  min-width: 24px;
+  min-height: 24px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+#empty:not([hidden]) {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  margin: 0;
+  padding: var(--tako-space-xl);
+  color: var(--tako-color-text-muted);
+  text-align: center;
+}
+
+#talk {
+  position: relative;
+  white-space: nowrap;
+}
+
+#talk[data-unread]::after {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--tako-radius-full);
+  background: var(--tako-color-danger);
+  content: "";
+}
+
+#comments {
+  box-sizing: border-box;
+  flex: 0 0 50%;
+  padding: 0 var(--tako-space-md) var(--tako-space-md);
+  overflow: auto;
+  border-top: 1px solid var(--tako-color-border);
+  background: var(--tako-color-surface);
+}
+
+#comments[hidden],
+#comments [hidden] {
+  display: none;
+}
+
+#comments :is(button, textarea) {
+  border: 1px solid var(--tako-color-border);
+  border-radius: var(--tako-radius-sm);
+  background: var(--tako-color-background);
+  color: inherit;
+  font: inherit;
+}
+
+#comments button {
+  min-height: 28px;
+  padding: 0 var(--tako-space-sm);
+  cursor: pointer;
+}
+
+#comments button.primary {
+  border-color: var(--tako-color-brand);
+  background: var(--tako-color-brand);
+  color: var(--tako-color-on-brand);
+}
+
+#comments button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+#comments :is(p, blockquote, ul) {
+  margin: 0;
+}
+
+#comments .head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  gap: var(--tako-space-xs);
+  align-items: center;
+  padding: var(--tako-space-sm) 0;
+  background: var(--tako-color-surface);
+}
+
+#comments .head strong {
+  flex: 1;
+}
+
+#comments .head button {
+  min-width: 32px;
+  min-height: 32px;
+}
+
+#comments .review:not([hidden]) {
+  display: flex;
+  gap: var(--tako-space-sm);
+  align-items: center;
+  margin-bottom: var(--tako-space-sm);
+  padding: var(--tako-space-sm);
+  border-radius: var(--tako-radius-sm);
+  background: var(--tako-color-background);
+}
+
+#comments .review span {
+  flex: 1;
+}
+
+#comments :is(.compose, article) {
+  margin-bottom: var(--tako-space-sm);
+  padding: var(--tako-space-sm);
+  border: 1px solid var(--tako-color-border);
+  border-radius: var(--tako-radius-md);
+  background: var(--tako-color-background);
+}
+
+#comments :is(.compose, article[data-active]) {
+  border-color: var(--tako-color-brand);
+}
+
+#comments article[data-unread] {
+  box-shadow: inset 3px 0 0 var(--tako-color-danger);
+}
+
+#comments article[data-resolved] {
+  opacity: 0.7;
+}
+
+#comments .about {
+  display: flex;
+  gap: var(--tako-space-sm);
+  align-items: flex-start;
+}
+
+#comments :is(blockquote, .quote) {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 0 0 var(--tako-space-sm);
+  border: 0;
+  border-left: 3px solid var(--tako-color-brand);
+  border-radius: 0;
+  background: none;
+  color: var(--tako-color-text-muted);
+  font-size: var(--tako-font-size-sm);
+  text-align: start;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+#comments .missing {
+  margin-top: var(--tako-space-xs);
+  color: var(--tako-color-warning);
+  font-size: var(--tako-font-size-sm);
+}
+
+#comments section {
+  margin-top: var(--tako-space-sm);
+}
+
+#comments section header {
+  display: flex;
+  gap: var(--tako-space-sm);
+  align-items: baseline;
+  font-size: var(--tako-font-size-sm);
+}
+
+#comments section.agent header strong {
+  color: var(--tako-color-brand);
+}
+
+#comments time {
+  color: var(--tako-color-text-muted);
+}
+
+#comments .text {
+  overflow-wrap: anywhere;
+}
+
+#comments section.user .text {
+  white-space: pre-wrap;
+}
+
+#comments .reply > * {
+  margin: 0 0 var(--tako-space-sm);
+}
+
+#comments .reply :is(ul, ol) {
+  padding-left: var(--tako-space-xl);
+}
+
+#comments .reply :is(h1, h2, h3, h4, h5, h6) {
+  font-size: var(--tako-font-size-md);
+}
+
+#comments .reply :is(pre, table) {
+  display: block;
+  overflow: auto;
+}
+
+#comments .reply pre {
+  padding: var(--tako-space-sm);
+  border-radius: var(--tako-radius-sm);
+  background: var(--tako-color-surface);
+}
+
+#comments .reply :is(th, td) {
+  padding: var(--tako-space-xs) var(--tako-space-sm);
+  border: 1px solid var(--tako-color-border);
+}
+
+#comments .reply a {
+  color: var(--tako-color-brand);
+}
+
+#comments section img {
+  display: block;
+  max-width: 100%;
+  margin-top: var(--tako-space-xs);
+  border-radius: var(--tako-radius-sm);
+}
+
+#comments .delivery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tako-space-xs);
+  align-items: center;
+  margin-top: var(--tako-space-sm);
+  color: var(--tako-color-text-muted);
+  font-size: var(--tako-font-size-sm);
+}
+
+#comments .composer {
+  margin-top: var(--tako-space-sm);
+}
+
+/* 返信の欄は、選んだスレッドにだけ出す */
+#comments article:not([data-active]) .composer {
+  display: none;
+}
+
+#comments textarea {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  max-height: 40vh;
+  padding: var(--tako-space-sm);
+  resize: none;
+}
+
+#comments .thumbnails:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tako-space-xs);
+  margin-top: var(--tako-space-xs);
+}
+
+#comments .thumbnails span {
+  position: relative;
+}
+
+#comments .thumbnails img {
+  display: block;
+  height: 56px;
+  border-radius: var(--tako-radius-sm);
+}
+
+#comments .thumbnails button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-height: 24px;
+}
+
+#comments .actions {
+  display: flex;
+  gap: var(--tako-space-xs);
+  justify-content: flex-end;
+  margin-top: var(--tako-space-xs);
+}
+
+#comments .foot {
+  display: grid;
+  gap: var(--tako-space-sm);
+  font-size: var(--tako-font-size-sm);
+}
+
+#comments .foot ul {
+  display: grid;
+  gap: var(--tako-space-xs);
+  padding: 0;
+  list-style: none;
+}
+
+#comments .hint button {
+  margin-right: var(--tako-space-sm);
+  color: var(--tako-color-text);
+}
+
+#comments .foot li {
+  display: flex;
+  gap: var(--tako-space-xs);
+}
+
+#comments .file {
+  display: flex;
+  flex: 1;
+  gap: var(--tako-space-sm);
+  min-width: 0;
+}
+
+#comments .file[data-unread] {
+  border-color: var(--tako-color-danger);
+}
+
+#comments .hint {
+  color: var(--tako-color-text-muted);
+}
+
+#comments .about button:last-child {
+  min-width: 28px;
+}
+
+#comments .actions button:first-child {
+  margin-right: auto;
+}
+
+/* 本文が細くなりすぎない幅では、横に並べる */
+@media (min-width: 720px) {
+  #content {
+    flex-direction: row;
+  }
+
+  #comments {
+    flex: 0 0 min(360px, 45%);
+    border-top: 0;
+    border-left: 1px solid var(--tako-color-border);
+  }
 }

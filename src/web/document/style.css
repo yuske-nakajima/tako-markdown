@@ -1,0 +1,322 @@
+/* HTML の文書にはこのスタイルを読ませない。Markdown の文書だけが使う */
+body {
+  margin: 0;
+  background: var(--tako-color-background);
+  color: var(--tako-color-text);
+  font-family: var(--tako-font-sans);
+  font-size: var(--tako-font-size-lg);
+  line-height: var(--tako-line-height-normal);
+}
+
+.markdown {
+  box-sizing: border-box;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: var(--tako-space-xl);
+  overflow-wrap: anywhere;
+}
+
+.markdown > :first-child {
+  margin-top: 0;
+}
+
+.markdown :is(p, ul, ol, blockquote, table, pre, details) {
+  margin: 0 0 var(--tako-space-lg);
+}
+
+.markdown li > :is(ul, ol) {
+  margin-bottom: 0;
+}
+
+.markdown :is(h1, h2, h3, h4, h5, h6) {
+  margin: var(--tako-space-xl) 0 var(--tako-space-lg);
+  font-weight: var(--tako-font-weight-bold);
+  line-height: var(--tako-line-height-tight);
+  scroll-margin-top: var(--tako-space-lg);
+}
+
+.markdown h1 {
+  font-size: var(--tako-font-size-xxl);
+}
+
+.markdown h2 {
+  font-size: var(--tako-font-size-xl);
+}
+
+.markdown :is(h1, h2) {
+  padding-bottom: var(--tako-space-sm);
+  border-bottom: 1px solid var(--tako-color-border);
+}
+
+.markdown :is(h3, h4, h5, h6) {
+  font-size: var(--tako-font-size-lg);
+}
+
+.markdown a {
+  color: var(--tako-color-brand);
+}
+
+.markdown :is(ul, ol) {
+  padding-left: var(--tako-space-xl);
+}
+
+.markdown li:has(> input[type="checkbox"], > p > input[type="checkbox"]) {
+  list-style: none;
+}
+
+.markdown li input[type="checkbox"] {
+  margin: 0 var(--tako-space-xs) 0 -20px;
+}
+
+.markdown blockquote {
+  padding: 0 var(--tako-space-lg);
+  border-left: 4px solid var(--tako-color-border);
+  color: var(--tako-color-text-muted);
+}
+
+.markdown blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown :is(code, pre) {
+  font-family: var(--tako-font-mono);
+  font-size: var(--tako-font-size-md);
+}
+
+.markdown :not(pre) > code {
+  padding: 2px var(--tako-space-xs);
+  border-radius: var(--tako-radius-sm);
+  background: var(--tako-color-surface);
+}
+
+.markdown pre {
+  position: relative;
+  padding: var(--tako-space-lg);
+  overflow: auto;
+  border-radius: var(--tako-radius-md);
+  background: var(--tako-color-surface);
+  overflow-wrap: normal;
+}
+
+.markdown table {
+  display: block;
+  max-width: 100%;
+  overflow: auto;
+  border-collapse: collapse;
+  overflow-wrap: normal;
+}
+
+.markdown :is(th, td) {
+  padding: var(--tako-space-sm) var(--tako-space-md);
+  border: 1px solid var(--tako-color-border);
+}
+
+.markdown th {
+  background: var(--tako-color-surface);
+}
+
+.markdown :is(img, video) {
+  max-width: 100%;
+  height: auto;
+}
+
+.markdown hr {
+  margin: var(--tako-space-xl) 0;
+  border: 0;
+  border-top: 1px solid var(--tako-color-border);
+}
+
+.markdown pre.diagram:has(svg) {
+  background: none;
+  text-align: center;
+}
+
+.image-overlay button {
+  position: absolute;
+  top: var(--tako-space-sm);
+  right: var(--tako-space-sm);
+  min-width: 32px;
+  min-height: 32px;
+  border: 1px solid var(--tako-color-border);
+  border-radius: var(--tako-radius-sm);
+  background: var(--tako-color-surface);
+  color: var(--tako-color-text);
+  font: var(--tako-font-size-lg) / 1 var(--tako-font-sans);
+  cursor: pointer;
+}
+
+.toc > button {
+  position: absolute;
+  top: var(--tako-space-sm);
+  right: var(--tako-space-sm);
+  min-width: 32px;
+  min-height: 32px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.toc-link {
+  width: 100%;
+  min-height: 32px;
+  border: 0;
+  border-radius: var(--tako-radius-sm);
+  background: none;
+  color: var(--tako-color-text-muted);
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.diagram button,
+.diagram-overlay button {
+  position: absolute;
+  top: var(--tako-space-sm);
+  right: var(--tako-space-sm);
+  min-width: 32px;
+  min-height: 32px;
+  border: 1px solid var(--tako-color-border);
+  border-radius: var(--tako-radius-sm);
+  background: var(--tako-color-surface);
+  color: var(--tako-color-text);
+  font: var(--tako-font-size-lg) / 1 var(--tako-font-sans);
+  cursor: pointer;
+}
+
+.diagram button {
+  opacity: 0;
+}
+
+.diagram:hover button,
+.diagram button:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .diagram button {
+    opacity: 1;
+  }
+}
+
+.diagram-error {
+  margin-bottom: var(--tako-space-md);
+  color: var(--tako-color-danger);
+  white-space: pre-wrap;
+}
+
+.diagram-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  box-sizing: border-box;
+  padding: 48px var(--tako-space-xl) var(--tako-space-xl);
+  background: var(--tako-color-background);
+}
+
+.diagram-overlay svg {
+  width: 100%;
+  height: 100%;
+}
+
+[data-wide] .markdown {
+  max-width: none;
+}
+
+.code-box {
+  position: relative;
+  margin: 0 0 var(--tako-space-lg);
+}
+
+.code-box > pre {
+  margin: 0;
+}
+
+.code-copy {
+  position: absolute;
+  top: var(--tako-space-sm);
+  right: var(--tako-space-sm);
+  min-height: 28px;
+  padding: 0 var(--tako-space-sm);
+  border: 1px solid var(--tako-color-border);
+  border-radius: var(--tako-radius-sm);
+  background: var(--tako-color-surface);
+  color: var(--tako-color-text);
+  font: var(--tako-font-size-sm) / 1 var(--tako-font-sans);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.code-copy:focus-visible,
+.code-box:hover .code-copy {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .code-copy {
+    opacity: 1;
+  }
+}
+
+.markdown img[data-zoom] {
+  cursor: zoom-in;
+}
+
+.image-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  overflow: hidden;
+  background: var(--tako-color-background);
+  cursor: zoom-out;
+  touch-action: none;
+  user-select: none;
+}
+
+.image-overlay img {
+  position: absolute;
+  max-width: none;
+}
+
+.toc {
+  position: fixed;
+  inset: 0 0 0 auto;
+  z-index: 5;
+  box-sizing: border-box;
+  width: min(280px, 85vw);
+  padding: var(--tako-space-lg) var(--tako-space-sm);
+  overflow: auto;
+  border-left: 1px solid var(--tako-color-border);
+  background: var(--tako-color-background);
+  font-size: var(--tako-font-size-md);
+}
+
+.toc p {
+  margin: 0 var(--tako-space-sm) var(--tako-space-sm);
+  font-weight: var(--tako-font-weight-bold);
+}
+
+.toc ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.toc-link:hover,
+.toc-link[aria-current] {
+  background: var(--tako-color-surface);
+  color: var(--tako-color-text);
+}
+
+/* 本文が細くなりすぎない幅では、本文を覆わずに横へ並べる */
+@media (min-width: 720px) {
+  [data-toc] body {
+    padding-right: 240px;
+  }
+
+  .toc {
+    width: 240px;
+  }
+}
