@@ -13,6 +13,7 @@ import { icon } from "./dom.js";
 import { FilesPanel } from "./files.js";
 import { FindBar } from "./find-bar.js";
 import { reasonOf, request } from "./request.js";
+import { readStep, type Step, Trail } from "./trail.js";
 import { Viewer } from "./viewer.js";
 
 interface Opened {
@@ -59,15 +60,30 @@ async function refreshList(): Promise<void> {
   empty.hidden = documents.length > 0;
 }
 
-/** 文書を開いて出す。より新しい操作が始まっていたら、何もせず false を返す。 */
-async function display(open: () => Promise<Opened>): Promise<Opened | null> {
+/**
+ * 文書を開いて出し、履歴に積む。より新しい操作が始まっていたら、何もせず null を返す。
+ * @param top 別の文書を出すときの、最初の位置
+ */
+async function display(
+  open: () => Promise<Opened>,
+  top = 0,
+): Promise<Opened | null> {
   latest += 1;
   const current = latest;
   const opened = await open();
   await viewer.visible();
   if (current !== latest) return null;
-  await viewer.show(opened.document);
+  trail.leave();
+  await viewer.show(opened.document, top);
   if (current !== latest) return null;
+  const { path } = opened.document;
+  const { fragment } = opened.place;
+  const at = fragment ? `#${fragment}` : "";
+  trail.move({
+    path,
+    files: !filesRoot.hidden,
+    ...((at || path !== trail.step.path) && { at }),
+  });
   showNotice("");
   await refreshList();
   return opened;
@@ -156,6 +172,7 @@ function showFiles(open: boolean): void {
 function toggleFiles(): void {
   const open = filesRoot.hidden === true;
   showFiles(open);
+  trail.move({ files: open });
   // 狭いときの開閉は、その場だけのものにする
   if (roomy.matches) changeLayout({ files: open });
 }
@@ -186,6 +203,7 @@ async function saveTask(
 
 const viewer = new Viewer(find<HTMLElement>("#viewer"), {
   onLink: (from, href) => void openLink(from, href),
+  onJump: (at) => trail.move({ at }),
   onCloseToc: () => changeLayout({ toc: false }),
   onTask: saveTask,
   onShown: () => {
@@ -218,7 +236,9 @@ const comments = new CommentsPanel(find<HTMLElement>("#comments"), talkButton, {
   notice: showNotice,
   onFiles: (commented) => files.setComments(commented),
   onOpen: () => {
-    if (!spacious.matches) showFiles(false);
+    if (spacious.matches) return;
+    showFiles(false);
+    trail.amend({ files: false });
   },
 });
 const files = new FilesPanel(filesRoot, {
@@ -234,8 +254,44 @@ const files = new FilesPanel(filesRoot, {
   },
   download: (url) => openExternal(new URL(url, window.location.href).href),
   notice: showNotice,
-  onView: (view) => changeLayout({ view }),
+  onView: (view) => {
+    trail.move({ view });
+    changeLayout({ view });
+  },
+  onQuery: (query) => trail.amend({ query }),
 });
+/** 枠を読み込んだときの URL に書かれていた場所。 */
+const asked = readStep();
+const trail = new Trail({
+  reading: () => viewer.reading,
+  onReturn: (from, to, top) => void returnTo(from, to, top),
+});
+
+/** 戻る・進むで来た場所を出す。 */
+async function returnTo(
+  from: Step,
+  to: Step,
+  top: number | null,
+): Promise<void> {
+  files.setView(to.view);
+  files.setQuery(to.query);
+  showFiles(to.files);
+  // 一覧だけが変わったときは、読んでいる位置を動かさない
+  const isMoved = from.path !== to.path || from.at !== to.at;
+  const { path } = to;
+  if (path === null || (!isMoved && viewer.document?.path === path)) return;
+  try {
+    const target = JSON.stringify({ path });
+    const opened = await display(
+      () => request<Opened>("/open", { target }),
+      top ?? 0,
+    );
+    if (opened) viewer.returnTo(to.at, top);
+  } catch (error) {
+    refreshFiles();
+    showNotice(reasonOf(error));
+  }
+}
 const setFilesWidth = setUpDivider(divider, filesRoot, (filesWidth) =>
   changeLayout({ filesWidth }),
 );
@@ -271,9 +327,11 @@ window.addEventListener("keydown", (event) => {
   event.preventDefault();
   findBar.open();
 });
-roomy.addEventListener("change", () =>
-  showFiles(roomy.matches && layout.files),
-);
+roomy.addEventListener("change", () => {
+  const open = roomy.matches && layout.files;
+  showFiles(open);
+  trail.amend({ files: open });
+});
 divider.setAttribute("aria-label", messages.filesWidth);
 for (const [button, label] of [
   [tocButton, messages.toc],
@@ -367,12 +425,16 @@ async function showRecent(): Promise<void> {
   await refreshList();
   let attempts = 0;
   let reason = "";
-  for (const { path } of await request<OpenedDocument[]>("/documents")) {
+  const recent = await request<OpenedDocument[]>("/documents");
+  const paths = recent.map(({ path }) => path);
+  for (const path of new Set(asked.path ? [asked.path, ...paths] : paths)) {
     // 待つ間に、利用者か Claude が別の文書を開いた
     if (latest !== attempts) return;
     attempts += 1;
     try {
-      await display(() => request<Opened>("/open", { target: path }));
+      const target = JSON.stringify({ path });
+      await display(() => request<Opened>("/open", { target }));
+      if (path === asked.path && asked.at) viewer.returnTo(asked.at, null);
       return;
     } catch (error) {
       reason ||= reasonOf(error);
@@ -382,10 +444,18 @@ async function showRecent(): Promise<void> {
 }
 await request<PaneLayout>("/layout").then(applyLayout, () => {});
 setFilesWidth(layout.filesWidth);
-files.setView(layout.view);
+files.setView(asked.view ?? layout.view);
 await viewer.visible();
-showFiles(roomy.matches && layout.files);
+showFiles(asked.files ?? (roomy.matches && layout.files));
+trail.amend({
+  view: asked.view ?? layout.view,
+  files: !filesRoot.hidden,
+});
 await files.refresh().catch((error) => showNotice(reasonOf(error)));
 await showRecent().catch((error) => showNotice(reasonOf(error)));
 // 何も開いていなければ、狭くても一覧から選べるようにする
-if (!viewer.document && !files.isEmpty) showFiles(true);
+if (!viewer.document && !files.isEmpty) {
+  showFiles(true);
+  trail.amend({ files: true });
+}
+if (asked.query) files.setQuery(asked.query);

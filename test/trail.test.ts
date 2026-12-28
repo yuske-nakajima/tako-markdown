@@ -1,0 +1,65 @@
+// @vitest-environment jsdom
+import { beforeEach, expect, test, vi } from "vitest";
+import { readStep, Trail } from "../src/web/pane/trail.js";
+
+beforeEach(() => window.history.replaceState(null, "", "/pane"));
+
+function setUp() {
+  const reading = { path: "/a.md", top: 0 };
+  const onReturn = vi.fn();
+  const trail = new Trail({ reading: () => reading, onReturn });
+  trail.amend({ files: true });
+  trail.move({ path: "/a.md" });
+  return { trail, reading, onReturn };
+}
+
+async function back(): Promise<void> {
+  const returned = new Promise((resolve) =>
+    window.addEventListener("popstate", resolve, { once: true }),
+  );
+  window.history.back();
+  await returned;
+}
+
+test("最初の文書は積まず、次の文書から積む", () => {
+  const before = window.history.length;
+  const { trail } = setUp();
+  expect(window.history.length).toBe(before);
+  trail.move({ path: "/b #1.md" });
+  expect(window.history.length).toBe(before + 1);
+  expect(readStep()).toEqual({ path: "/b #1.md", view: "list", files: true });
+});
+
+test("戻ると、離れたときの場所と位置を渡す", async () => {
+  const { trail, reading, onReturn } = setUp();
+  reading.top = 320;
+  trail.move({ at: "#速さ" });
+  reading.top = 900;
+  trail.move({ path: "/b.md", at: "" });
+  reading.path = "/b.md";
+  await back();
+  expect(onReturn.mock.lastCall?.[1]).toMatchObject({
+    path: "/a.md",
+    at: "#速さ",
+  });
+  expect(onReturn.mock.lastCall?.[2]).toBe(900);
+  reading.path = "/a.md";
+  await back();
+  expect(onReturn.mock.lastCall?.[1]).toMatchObject({ path: "/a.md", at: "" });
+  expect(onReturn.mock.lastCall?.[2]).toBe(320);
+});
+
+test("同じ場所と、検索の文字では、履歴を増やさない", async () => {
+  const { trail, onReturn } = setUp();
+  trail.move({ view: "favorites" });
+  const { length } = window.history;
+  trail.move({ view: "favorites" });
+  trail.amend({ query: "速さ" });
+  expect(window.history.length).toBe(length);
+  expect(readStep().query).toBe("速さ");
+  await back();
+  expect(onReturn.mock.lastCall?.[1]).toMatchObject({
+    view: "list",
+    query: "",
+  });
+});

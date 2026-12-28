@@ -14,7 +14,7 @@ npx @yuske-nakajima/tako plugin add https://github.com/yuske-nakajima/tako-markd
 
 - The "Markdown" pane shows Markdown and HTML files. It draws tables, task lists, and Mermaid diagrams, follows tako's light or dark theme, and reloads when a file changes. The pane does not open on Windows
 - Claude can open a file there and light up a line, a heading, or a quoted passage. Ask, for example, "Show me docs/plan.md and point at the part about the release"
-- Links between documents open in the pane. There is a table of contents, a readable width, zoom for diagrams, and code highlighting. Checking a task list item writes to the file
+- Links between documents open in the pane, and the browser's back and forward buttons move between the places you have read. There is a table of contents, a readable width, zoom for diagrams, and code highlighting. Checking a task list item writes to the file
 - Files are organized into workspaces and shown as a list, as folders, or as favorites. You can reorder them, search all of them, and find text in a document (⌘F / Ctrl+F). Removing a file from a list does not delete it
 - Select a passage to comment on it. Comments follow the passage through small edits and can carry images. Claude answers in the thread. Ask "Review docs/plan.md with me" and it answers each comment as you write it
 - Claude has tools to add files, order them, and route them to workspaces. Write your routing guide under "Name and routing" in the workspace menu

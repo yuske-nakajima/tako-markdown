@@ -121,6 +121,15 @@ function installHighlightStyle(): void {
   document.adoptedStyleSheets.push(sheet);
 }
 
+/**
+ * 文書の中の場所へ移る。枠の履歴に積むと、枠を作り直したあとに、戻っても何も起きない履歴が残る。
+ * @param at # で始まる場所
+ */
+function jump(at: string): void {
+  // base 要素があると、# だけのリンクは別のページを指す
+  location.replace(`${location.href.split("#")[0]}${at}`);
+}
+
 function onClick(event: MouseEvent): void {
   if (event.defaultPrevented || event.button !== 0) return;
   const link =
@@ -130,8 +139,13 @@ function onClick(event: MouseEvent): void {
     link?.getAttribute("href") ??
     link?.getAttributeNS("http://www.w3.org/1999/xlink", "href")
   )?.trim();
-  if (!href || href.startsWith("#") || /^javascript:/i.test(href)) return;
+  if (!href || /^javascript:/i.test(href)) return;
   event.preventDefault();
+  if (href.startsWith("#")) {
+    send({ type: "tako-markdown:jump", at: href });
+    jump(href);
+    return;
+  }
   send({ type: "tako-markdown:link", href });
 }
 
@@ -275,6 +289,13 @@ async function start(): Promise<void> {
       diagrams.close();
       images?.close();
       reveal(range);
+      savePosition();
+    } else if (message?.type === "tako-markdown:return") {
+      diagrams.close();
+      images?.close();
+      if (message.at !== location.hash) jump(message.at || "#");
+      if (message.top !== null)
+        window.scrollTo({ top: message.top, behavior: "instant" });
       savePosition();
     } else if (message?.type === "tako-markdown:place") {
       // 大きくした図は、文書を覆っている

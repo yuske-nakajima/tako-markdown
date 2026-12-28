@@ -48,6 +48,8 @@ export type ToDocument =
       active: string | null;
     }
   | { type: "tako-markdown:show-thread"; id: string }
+  /** 戻る・進むで来た場所へ移る。at は # で始まるか空。top がなければ、at の場所にする。 */
+  | { type: "tako-markdown:return"; at: string; top: number | null }
   /** 文字を探す。query が空なら、探すのをやめる。 */
   | {
       type: "tako-markdown:find";
@@ -79,6 +81,8 @@ export type FromDocument =
   | { type: "tako-markdown:failed"; code: string }
   | { type: "tako-markdown:scroll"; top: number }
   | { type: "tako-markdown:link"; href: string }
+  /** 文書の中のリンクで、同じ文書の中を移る。at は # で始まる。 */
+  | { type: "tako-markdown:jump"; at: string }
   /** 選んだ文章へのコメントを書き始める。 */
   | { type: "tako-markdown:comment"; anchor: Anchor }
   | { type: "tako-markdown:open-thread"; id: string }
@@ -115,6 +119,8 @@ export function isFromDocument(value: unknown): value is FromDocument {
       return Number.isFinite(message.top);
     case "tako-markdown:link":
       return typeof message.href === "string";
+    case "tako-markdown:jump":
+      return typeof message.at === "string" && message.at.startsWith("#");
     case "tako-markdown:comment":
       return isAnchor(message.anchor);
     case "tako-markdown:open-thread":

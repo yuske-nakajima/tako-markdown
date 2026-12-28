@@ -38,6 +38,8 @@ interface Loaded {
 /** 文書の中での操作のうち、ペインが受け持つもの。 */
 export interface ViewerEvents {
   onLink(from: string, href: string): void;
+  /** 文書の中のリンクで、同じ文書の中を移るとき。 */
+  onJump(at: string): void;
   onCloseToc(): void;
   /** @returns 書き戻したあとの revision。書けなかったときは null */
   onTask(
@@ -79,6 +81,23 @@ export class Viewer {
 
   get document(): OpenedDocument | null {
     return (this.#loading ?? this.#shown)?.document ?? null;
+  }
+
+  /** 出している文書と、読んでいる位置。 */
+  get reading(): { path: string; top: number } | null {
+    return this.#shown
+      ? { path: this.#shown.document.path, top: this.#shown.top }
+      : null;
+  }
+
+  /** 出している文書の中で、戻る・進むで来た場所へ移る。 */
+  returnTo(at: string, top: number | null): void {
+    const shown = this.#shown;
+    // 読めなかった文書では、移らない
+    void shown?.ready.then(
+      () => this.#send(shown, { type: "tako-markdown:return", at, top }),
+      () => {},
+    );
   }
 
   /** 画面が出るまで待つ。tako は、前に出していないペインを大きさのない状態で隠す。 */
@@ -133,9 +152,10 @@ export class Viewer {
 
   /**
    * 文書を出す。同じ文書を読み直すときは、読んでいた位置を保つ。
+   * @param from 別の文書を出すときの、最初の位置
    * @throws 文書を読めなかったとき。前に出していた文書を残す
    */
-  show(document: OpenedDocument): Promise<void> {
+  show(document: OpenedDocument, from = 0): Promise<void> {
     const latest = this.#loading ?? this.#shown;
     if (
       latest?.intact &&
@@ -144,7 +164,8 @@ export class Viewer {
     )
       return latest.shown;
     const replaced = this.#loading;
-    const top = this.#shown?.document.id === document.id ? this.#shown.top : 0;
+    const top =
+      this.#shown?.document.id === document.id ? this.#shown.top : from;
     const frame = this.#createFrame(document, top);
     let markReady = () => {};
     let markFailed = (_code: string) => {};
@@ -307,6 +328,10 @@ export class Viewer {
         // 文書のスクリプトも同じ知らせを送れるので、利用者が押した直後だけ受ける
         if (navigator.userActivation.isActive)
           this.#events.onLink(from.document.id, message.href);
+        break;
+      case "tako-markdown:jump":
+        if (from === this.#shown && navigator.userActivation.isActive)
+          this.#events.onJump(message.at);
         break;
       case "tako-markdown:comment":
         if (from === this.#shown && navigator.userActivation.isActive)

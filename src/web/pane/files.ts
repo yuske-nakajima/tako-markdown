@@ -31,6 +31,8 @@ export interface FilesHost {
   download(url: string): void;
   notice(text: string): void;
   onView(view: View): void;
+  /** すべてのファイルの検索の文字が変わったとき。 */
+  onQuery(query: string): void;
 }
 
 /** ワークスペースのファイルを、一覧、フォルダー、お気に入りで見せる欄。 */
@@ -82,7 +84,10 @@ export class FilesPanel {
     this.#search.setAttribute("aria-label", messages.searchFiles);
     this.#search.addEventListener("input", () => {
       clearTimeout(this.#typing);
-      this.#typing = setTimeout(() => void this.#runSearch(), TYPING_MS);
+      this.#typing = setTimeout(() => {
+        host.onQuery(this.#search.value);
+        void this.#runSearch();
+      }, TYPING_MS);
     });
     root.append(
       element(
@@ -113,6 +118,14 @@ export class FilesPanel {
     for (const [name, tab] of this.#tabs)
       tab.setAttribute("aria-pressed", String(name === view));
     this.#draw();
+  }
+
+  /** 検索の文字を入れて、探す。 */
+  setQuery(query: string): void {
+    clearTimeout(this.#typing);
+    if (query === this.#search.value) return;
+    this.#search.value = query;
+    void this.#runSearch();
   }
 
   setCurrent(path: string | null): void {
@@ -566,9 +579,8 @@ export class FilesPanel {
   }
 
   #clearSearch(): void {
-    clearTimeout(this.#typing);
-    this.#search.value = "";
-    void this.#runSearch();
+    this.setQuery("");
+    this.#host.onQuery("");
   }
 
   /** 検索の欄と結果の間を、上下の矢印で移る。Escape で検索をやめる。 */
