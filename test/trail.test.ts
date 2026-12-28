@@ -42,11 +42,11 @@ test("戻ると、離れたときの場所と位置を渡す", async () => {
     path: "/a.md",
     at: "#速さ",
   });
-  expect(onReturn.mock.lastCall?.[2]).toBe(900);
+  expect(onReturn.mock.lastCall?.[3]).toBe(900);
   reading.path = "/a.md";
   await back();
   expect(onReturn.mock.lastCall?.[1]).toMatchObject({ path: "/a.md", at: "" });
-  expect(onReturn.mock.lastCall?.[2]).toBe(320);
+  expect(onReturn.mock.lastCall?.[3]).toBe(320);
 });
 
 test("同じ場所と、検索の文字では、履歴を増やさない", async () => {
@@ -79,7 +79,7 @@ test("移り終える前に続けて戻っても、途中の場所の位置を�
   window.history.forward();
   await returned;
   expect(onReturn.mock.lastCall?.[1].at).toBe("#x");
-  expect(onReturn.mock.lastCall?.[2]).toBe(320);
+  expect(onReturn.mock.lastCall?.[3]).toBe(320);
 });
 
 test("場所を別の文書に書き換えたら、前の文書の位置を使わない", async () => {
@@ -90,5 +90,24 @@ test("場所を別の文書に書き換えたら、前の文書の位置を使�
   trail.move({ path: "/b.md" });
   await back();
   expect(onReturn.mock.lastCall?.[1].path).toBe("/claude.md");
-  expect(onReturn.mock.lastCall?.[2]).toBeNull();
+  expect(onReturn.mock.lastCall?.[3]).toBeNull();
+});
+
+test("一覧だけを変えた履歴は、読んでいる場所が同じとみなす", async () => {
+  const { trail, reading, onReturn } = setUp();
+  reading.top = 900;
+  trail.move({ files: false });
+  await back();
+  expect(onReturn.mock.lastCall?.[2]).toBe(false);
+  trail.move({ path: "/b.md" });
+  reading.path = "/b.md";
+  trail.move({ path: "/a.md" });
+  reading.path = "/a.md";
+  reading.top = 0;
+  const returned = new Promise((resolve) =>
+    window.addEventListener("popstate", resolve, { once: true }),
+  );
+  window.history.go(-2);
+  await returned;
+  expect(onReturn.mock.lastCall?.slice(2)).toEqual([true, 900]);
 });

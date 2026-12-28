@@ -17,9 +17,15 @@ export interface TrailHost {
   reading(): { path: string; top: number } | null;
   /**
    * 戻る・進むで移ったとき。移り終えるまで待たせる。
+   * @param moved 文書の中の場所が変わったか。一覧だけが変わったときは false
    * @param top その場所を離れたときの位置。わからなければ null
    */
-  onReturn(from: Step, to: Step, top: number | null): Promise<void>;
+  onReturn(
+    from: Step,
+    to: Step,
+    moved: boolean,
+    top: number | null,
+  ): Promise<void>;
 }
 
 const VIEWS: ReadonlyArray<Step["view"]> = ["list", "folders", "favorites"];
@@ -57,6 +63,7 @@ function urlOf({ path, at, view, files, query }: Step): string {
  */
 export class Trail {
   #step: Step;
+  /** 読んでいる場所の印。一覧だけを変えた履歴は、同じ印を持つ。 */
   #key = crypto.randomUUID() as string;
   readonly #tops = new Map<string, number>();
   /** 戻る・進むで移っている途中のもの。画面の位置は、まだ移った先のものではない。 */
@@ -78,11 +85,17 @@ export class Trail {
       this.leave();
       const from = this.#step;
       this.#step = { ...from, at: "", query: "", ...readStep() };
+      const before = this.#key;
       this.#key = (event.state as { key?: string } | null)?.key ?? "";
       const returning = Symbol();
       this.#returning = returning;
       void host
-        .onReturn(from, this.#step, this.#tops.get(this.#key) ?? null)
+        .onReturn(
+          from,
+          this.#step,
+          this.#key !== before,
+          this.#tops.get(this.#key) ?? null,
+        )
         .finally(() => {
           if (this.#returning === returning) this.#returning = null;
         });
@@ -112,10 +125,12 @@ export class Trail {
       this.amend(change);
       return;
     }
-    this.leave();
-    this.#returning = null;
+    if (next.path !== this.#step.path || next.at !== this.#step.at) {
+      this.leave();
+      this.#returning = null;
+      this.#key = crypto.randomUUID();
+    }
     this.#step = next;
-    this.#key = crypto.randomUUID();
     this.#write("pushState");
   }
 
@@ -123,7 +138,7 @@ export class Trail {
   amend(change: Partial<Step>): void {
     const before = this.#step;
     this.#step = { ...before, ...change };
-    if (this.#step.path !== before.path) this.#tops.delete(this.#key);
+    if (this.#step.path !== before.path) this.#key = crypto.randomUUID();
     this.#write("replaceState");
   }
 

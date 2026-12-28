@@ -64,11 +64,16 @@ async function refreshList(): Promise<void> {
  * 文書を開いて出す。より新しい操作が始まっていたら、何もせず null を返す。
  * 利用者の操作でないときは、履歴を増やさない。tako の画面と履歴を分け合うので、
  * 増やすと、tako が自分で積んだ履歴を戻す操作がペインに効いてしまう。
- * @param top 別の文書を出すときの、最初の位置
+ * @param options.top 別の文書を出すときの、最初の位置
+ * @param options.at 出したあとに移る、文書の中の場所。なければ移らない
  */
 async function display(
   open: () => Promise<Opened>,
-  { byUser = true, top = 0 } = {},
+  {
+    byUser = true,
+    top = null,
+    at: returnAt = null,
+  }: { byUser?: boolean; top?: number | null; at?: string | null } = {},
 ): Promise<Opened | null> {
   latest += 1;
   const current = latest;
@@ -86,7 +91,7 @@ async function display(
   // 読み込みを待ってから積むと、待つ間に tako が積んだ履歴の上に乗る
   record();
   try {
-    await viewer.show(opened.document, top);
+    await viewer.show(opened.document, top ?? 0);
   } catch (error) {
     if (current === latest) stayOnShown();
     throw error;
@@ -94,6 +99,9 @@ async function display(
   if (current !== latest) return null;
   // 待つ間に、前の文書の中を移っていることがある
   if (trail.step.path !== path) record();
+  // 一覧を読み直す間に利用者が動いても、元に戻さない
+  if (returnAt !== null)
+    await viewer.returnTo(opened.document, returnAt, top).catch(() => {});
   showNotice("");
   await refreshList().catch((error) => showNotice(reasonOf(error)));
   return opened;
@@ -286,31 +294,47 @@ if (window.parent === window)
 const asked = readStep();
 const trail = new Trail({
   reading: () => viewer.reading,
-  onReturn: (from, to, top) => returnTo(from, to, top),
+  onReturn: returnTo,
 });
 
 /** 戻る・進むで来た場所を出す。 */
 async function returnTo(
   from: Step,
   to: Step,
+  moved: boolean,
   top: number | null,
 ): Promise<void> {
-  files.setView(to.view);
+  // 同じ表示を入れ直すと、まとめて外すために選んだものが消える
+  if (from.view !== to.view) {
+    files.setView(to.view);
+    changeLayout({ view: to.view });
+  }
   files.setQuery(to.query);
-  // 一覧だけが変わったときは、読んでいる位置を動かさない
-  const isMoved = from.path !== to.path || from.at !== to.at;
-  if (roomy.matches) showFiles(to.files);
-  else if (isMoved) showFiles(false);
+  if (roomy.matches) {
+    showFiles(to.files);
+    if (from.files !== to.files) changeLayout({ files: to.files });
+  } else if (moved) showFiles(false);
   const { path } = to;
-  if (path === null || (!isMoved && viewer.document?.path === path)) return;
+  if (path === null) return;
+  const shown = viewer.document;
+  if (shown?.path === path) {
+    // 一覧だけが変わったときは、読んでいる位置を動かさない
+    if (!moved) return;
+    // ファイルが消えていても、出ている文書の中は移れる
+    latest += 1;
+    const current = latest;
+    await viewer.show(shown).catch(() => {});
+    if (current === latest)
+      await viewer.returnTo(shown, to.at, top).catch(() => {});
+    return;
+  }
   try {
     const target = JSON.stringify({ path });
-    const opened = await display(() => request<Opened>("/open", { target }), {
+    await display(() => request<Opened>("/open", { target }), {
       byUser: false,
-      top: top ?? 0,
+      top,
+      at: to.at,
     });
-    if (opened)
-      await viewer.returnTo(opened.document, to.at, top).catch(() => {});
   } catch (error) {
     // code がないのは、つながらないときなど。あとで開けるので、場所を残す
     const { code } = error as { code?: string };
@@ -458,11 +482,10 @@ async function showRecent(): Promise<void> {
     attempts += 1;
     try {
       const target = JSON.stringify({ path });
-      const opened = await display(() => request<Opened>("/open", { target }), {
+      await display(() => request<Opened>("/open", { target }), {
         byUser: false,
+        at: (path === asked.path && asked.at) || null,
       });
-      if (opened && path === asked.path && asked.at)
-        await viewer.returnTo(opened.document, asked.at, null).catch(() => {});
       return;
     } catch (error) {
       reason ||= reasonOf(error);
@@ -481,4 +504,7 @@ await files.refresh().catch((error) => showNotice(reasonOf(error)));
 files.setQuery(trail.step.query);
 await showRecent().catch((error) => showNotice(reasonOf(error)));
 // 何も開いていなければ、狭くても一覧から選べるようにする
-if (!viewer.document && !files.isEmpty) showFiles(true);
+if (!viewer.document && !files.isEmpty) {
+  showFiles(true);
+  if (roomy.matches) trail.amend({ files: true });
+}
