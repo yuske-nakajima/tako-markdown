@@ -6,7 +6,7 @@ export interface Step {
   /** 文書の中のリンクで移った場所。# で始まり、なければ空。 */
   at: string;
   view: PaneLayout["view"];
-  /** 一覧を開いているか。 */
+  /** 幅に余裕のあるペインで、一覧を開いているか。 */
   files: boolean;
   /** すべてのファイルの検索の文字。 */
   query: string;
@@ -15,8 +15,11 @@ export interface Step {
 export interface TrailHost {
   /** 出している文書と、読んでいる位置。 */
   reading(): { path: string; top: number } | null;
-  /** 戻る・進むで移ったとき。top は、その場所を離れたときの位置。わからなければ null */
-  onReturn(from: Step, to: Step, top: number | null): void;
+  /**
+   * 戻る・進むで移ったとき。移り終えるまで待たせる。
+   * @param top その場所を離れたときの位置。わからなければ null
+   */
+  onReturn(from: Step, to: Step, top: number | null): Promise<void>;
 }
 
 const VIEWS: ReadonlyArray<Step["view"]> = ["list", "folders", "favorites"];
@@ -56,6 +59,8 @@ export class Trail {
   #step: Step;
   #key = crypto.randomUUID() as string;
   readonly #tops = new Map<string, number>();
+  /** 戻る・進むで移っている途中のもの。画面の位置は、まだ移った先のものではない。 */
+  #returning: symbol | null = null;
   readonly #host: TrailHost;
 
   constructor(host: TrailHost) {
@@ -74,7 +79,13 @@ export class Trail {
       const from = this.#step;
       this.#step = { ...from, at: "", query: "", ...readStep() };
       this.#key = (event.state as { key?: string } | null)?.key ?? "";
-      host.onReturn(from, this.#step, this.#tops.get(this.#key) ?? null);
+      const returning = Symbol();
+      this.#returning = returning;
+      void host
+        .onReturn(from, this.#step, this.#tops.get(this.#key) ?? null)
+        .finally(() => {
+          if (this.#returning === returning) this.#returning = null;
+        });
     });
   }
 
@@ -84,6 +95,7 @@ export class Trail {
 
   /** 今の場所を離れる前に、読んでいる位置を覚える。 */
   leave(): void {
+    if (this.#returning) return;
     const reading = this.#host.reading();
     if (reading && reading.path === this.#step.path)
       this.#tops.set(this.#key, reading.top);
@@ -101,6 +113,7 @@ export class Trail {
       return;
     }
     this.leave();
+    this.#returning = null;
     this.#step = next;
     this.#key = crypto.randomUUID();
     this.#write("pushState");
@@ -108,7 +121,9 @@ export class Trail {
 
   /** 履歴を増やさずに、今の場所を書き換える。 */
   amend(change: Partial<Step>): void {
-    this.#step = { ...this.#step, ...change };
+    const before = this.#step;
+    this.#step = { ...before, ...change };
+    if (this.#step.path !== before.path) this.#tops.delete(this.#key);
     this.#write("replaceState");
   }
 

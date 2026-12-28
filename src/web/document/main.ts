@@ -293,10 +293,13 @@ async function start(): Promise<void> {
     } else if (message?.type === "tako-markdown:return") {
       diagrams.close();
       images?.close();
-      if (message.at !== location.hash) jump(message.at || "#");
+      // # だけだと、先頭へ移る
+      if (message.top === null || message.at !== location.hash)
+        jump(message.at || "#");
       if (message.top !== null)
         window.scrollTo({ top: message.top, behavior: "instant" });
       savePosition();
+      send({ type: "tako-markdown:placed", id: message.id, found: true });
     } else if (message?.type === "tako-markdown:place") {
       // 大きくした図は、文書を覆っている
       diagrams.close();

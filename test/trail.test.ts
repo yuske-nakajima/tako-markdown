@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, test, vi } from "vitest";
-import { readStep, Trail } from "../src/web/pane/trail.js";
+import { readStep, Trail, type TrailHost } from "../src/web/pane/trail.js";
 
 beforeEach(() => window.history.replaceState(null, "", "/pane"));
 
 function setUp() {
   const reading = { path: "/a.md", top: 0 };
-  const onReturn = vi.fn();
+  const onReturn = vi.fn(async (..._: Parameters<TrailHost["onReturn"]>) => {});
   const trail = new Trail({ reading: () => reading, onReturn });
   trail.amend({ files: true });
   trail.move({ path: "/a.md" });
@@ -62,4 +62,33 @@ test("同じ場所と、検索の文字では、履歴を増やさない", async
     view: "list",
     query: "",
   });
+});
+
+test("移り終える前に続けて戻っても、途中の場所の位置を変えない", async () => {
+  const { trail, reading, onReturn } = setUp();
+  trail.move({ at: "#x" });
+  reading.top = 320;
+  trail.move({ at: "#y" });
+  reading.top = 900;
+  onReturn.mockReturnValue(new Promise(() => {}));
+  await back();
+  await back();
+  const returned = new Promise((resolve) =>
+    window.addEventListener("popstate", resolve, { once: true }),
+  );
+  window.history.forward();
+  await returned;
+  expect(onReturn.mock.lastCall?.[1].at).toBe("#x");
+  expect(onReturn.mock.lastCall?.[2]).toBe(320);
+});
+
+test("場所を別の文書に書き換えたら、前の文書の位置を使わない", async () => {
+  const { trail, reading, onReturn } = setUp();
+  reading.top = 500;
+  trail.leave();
+  trail.amend({ path: "/claude.md" });
+  trail.move({ path: "/b.md" });
+  await back();
+  expect(onReturn.mock.lastCall?.[1].path).toBe("/claude.md");
+  expect(onReturn.mock.lastCall?.[2]).toBeNull();
 });

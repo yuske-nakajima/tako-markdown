@@ -49,7 +49,12 @@ export type ToDocument =
     }
   | { type: "tako-markdown:show-thread"; id: string }
   /** 戻る・進むで来た場所へ移る。at は # で始まるか空。top がなければ、at の場所にする。 */
-  | { type: "tako-markdown:return"; at: string; top: number | null }
+  | {
+      type: "tako-markdown:return";
+      id: number;
+      at: string;
+      top: number | null;
+    }
   /** 文字を探す。query が空なら、探すのをやめる。 */
   | {
       type: "tako-markdown:find";

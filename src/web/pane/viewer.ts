@@ -39,7 +39,7 @@ interface Loaded {
 export interface ViewerEvents {
   onLink(from: string, href: string): void;
   /** 文書の中のリンクで、同じ文書の中を移るとき。 */
-  onJump(at: string): void;
+  onJump(path: string, at: string): void;
   onCloseToc(): void;
   /** @returns 書き戻したあとの revision。書けなかったときは null */
   onTask(
@@ -90,14 +90,21 @@ export class Viewer {
       : null;
   }
 
-  /** 出している文書の中で、戻る・進むで来た場所へ移る。 */
-  returnTo(at: string, top: number | null): void {
-    const shown = this.#shown;
-    // 読めなかった文書では、移らない
-    void shown?.ready.then(
-      () => this.#send(shown, { type: "tako-markdown:return", at, top }),
-      () => {},
-    );
+  /**
+   * 出している文書の中で、戻る・進むで来た場所へ移る。終わると、reading が移った先の位置になる。
+   * @throws 文書が返事をしないとき
+   */
+  async returnTo(
+    document: OpenedDocument,
+    at: string,
+    top: number | null,
+  ): Promise<void> {
+    await this.#ask(document, (id) => ({
+      type: "tako-markdown:return",
+      id,
+      at,
+      top,
+    }));
   }
 
   /** 画面が出るまで待つ。tako は、前に出していないペインを大きさのない状態で隠す。 */
@@ -266,7 +273,7 @@ export class Viewer {
    * @returns 場所があったか
    * @throws 文書が返事をしないとき。場所がないのとは区別する
    */
-  async place(
+  place(
     document: OpenedDocument,
     place: Place,
     highlight: {
@@ -274,6 +281,19 @@ export class Viewer {
       message: string | null;
       reducedMotion: boolean;
     } | null,
+  ): Promise<boolean> {
+    return this.#ask(document, (id) => ({
+      type: "tako-markdown:place",
+      id,
+      place,
+      highlight,
+    }));
+  }
+
+  /** 出している文書に場所を伝え、移り終えた返事を待つ。 */
+  async #ask(
+    document: OpenedDocument,
+    message: (id: number) => ToDocument,
   ): Promise<boolean> {
     const shown = this.#shown;
     if (shown?.document.id !== document.id)
@@ -284,7 +304,7 @@ export class Viewer {
       this.#waiting.set(id, resolve);
     });
     const answer = shown.ready.then(() => {
-      this.#send(shown, { type: "tako-markdown:place", id, place, highlight });
+      this.#send(shown, message(id));
       return placed;
     });
     try {
@@ -331,7 +351,7 @@ export class Viewer {
         break;
       case "tako-markdown:jump":
         if (from === this.#shown && navigator.userActivation.isActive)
-          this.#events.onJump(message.at);
+          this.#events.onJump(from.document.path, message.at);
         break;
       case "tako-markdown:comment":
         if (from === this.#shown && navigator.userActivation.isActive)

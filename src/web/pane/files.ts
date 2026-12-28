@@ -50,6 +50,8 @@ export class FilesPanel {
   #dragged: string | null = null;
   #latest = 0;
   #typing: ReturnType<typeof setTimeout> | undefined;
+  /** 出している結果の、検索の文字。 */
+  #searched = "";
 
   readonly #host: FilesHost;
   readonly #select = element("select");
@@ -123,8 +125,8 @@ export class FilesPanel {
   /** 検索の文字を入れて、探す。 */
   setQuery(query: string): void {
     clearTimeout(this.#typing);
-    if (query === this.#search.value) return;
     this.#search.value = query;
+    if (query === this.#searched) return;
     void this.#runSearch();
   }
 
@@ -553,6 +555,7 @@ export class FilesPanel {
 
   async #runSearch(): Promise<void> {
     const query = this.#search.value;
+    this.#searched = query;
     const isSearching = query.trim() !== "";
     this.#list.hidden = isSearching;
     this.#results.hidden = !isSearching;
