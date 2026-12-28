@@ -140,12 +140,21 @@ function onClick(event: MouseEvent): void {
     link?.getAttributeNS("http://www.w3.org/1999/xlink", "href")
   )?.trim();
   if (!href || /^javascript:/i.test(href)) return;
-  event.preventDefault();
   if (href.startsWith("#")) {
-    send({ type: "tako-markdown:jump", at: href });
-    jump(href);
+    // 文書が自分で扱うリンクは移らない。文書の処理がこのあとに動くことがあるので、最後に確かめる
+    window.addEventListener(
+      "click",
+      (last) => {
+        if (last !== event || event.defaultPrevented) return;
+        event.preventDefault();
+        send({ type: "tako-markdown:jump", at: href });
+        jump(href);
+      },
+      { once: true },
+    );
     return;
   }
+  event.preventDefault();
   send({ type: "tako-markdown:link", href });
 }
 

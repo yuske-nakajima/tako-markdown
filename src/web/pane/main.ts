@@ -75,19 +75,33 @@ async function display(
   const opened = await open();
   await viewer.visible();
   if (current !== latest) return null;
-  trail.leave();
-  await viewer.show(opened.document, top);
-  if (current !== latest) return null;
   const { path } = opened.document;
   const { fragment } = opened.place;
   const at = fragment ? `#${fragment}` : "";
-  trail[byUser ? "move" : "amend"]({
-    path,
-    ...((at || path !== trail.step.path) && { at }),
-  });
+  const record = () =>
+    trail[byUser ? "move" : "amend"]({
+      path,
+      ...((at || path !== trail.step.path) && { at }),
+    });
+  // 読み込みを待ってから積むと、待つ間に tako が積んだ履歴の上に乗る
+  record();
+  try {
+    await viewer.show(opened.document, top);
+  } catch (error) {
+    if (current === latest) stayOnShown();
+    throw error;
+  }
+  if (current !== latest) return null;
+  // 待つ間に、前の文書の中を移っていることがある
+  if (trail.step.path !== path) record();
   showNotice("");
-  await refreshList();
+  await refreshList().catch((error) => showNotice(reasonOf(error)));
   return opened;
+}
+
+/** 開けなかった場所を履歴に残さず、出ている文書に合わせる。 */
+function stayOnShown(): void {
+  trail.amend({ path: viewer.document?.path ?? null, at: "" });
 }
 
 function openExternal(href: string): void {
@@ -265,6 +279,9 @@ const files = new FilesPanel(filesRoot, {
   },
   onQuery: (query) => trail.amend({ query }),
 });
+// ほかのサイトも、リンクでこのページを直接開かせられる。URL のファイルを開くのは、枠の中だけにする
+if (window.parent === window)
+  window.history.replaceState(null, "", window.location.pathname);
 /** 枠を読み込んだときの URL に書かれていた場所。 */
 const asked = readStep();
 const trail = new Trail({
@@ -280,9 +297,10 @@ async function returnTo(
 ): Promise<void> {
   files.setView(to.view);
   files.setQuery(to.query);
-  showFiles(roomy.matches && to.files);
   // 一覧だけが変わったときは、読んでいる位置を動かさない
   const isMoved = from.path !== to.path || from.at !== to.at;
+  if (roomy.matches) showFiles(to.files);
+  else if (isMoved) showFiles(false);
   const { path } = to;
   if (path === null || (!isMoved && viewer.document?.path === path)) return;
   try {
@@ -294,9 +312,9 @@ async function returnTo(
     if (opened)
       await viewer.returnTo(opened.document, to.at, top).catch(() => {});
   } catch (error) {
-    // 前の文書が出たままなので、開けなかった場所を履歴に残さない
-    if (trail.step.path === path)
-      trail.amend({ path: viewer.document?.path ?? null, at: "" });
+    // code がないのは、つながらないときなど。あとで開けるので、場所を残す
+    const { code } = error as { code?: string };
+    if (code !== undefined && trail.step.path === path) stayOnShown();
     refreshFiles();
     showNotice(reasonOf(error));
   }
@@ -336,10 +354,9 @@ window.addEventListener("keydown", (event) => {
   event.preventDefault();
   findBar.open();
 });
-roomy.addEventListener("change", () => {
-  showFiles(roomy.matches && layout.files);
-  if (roomy.matches) trail.amend({ files: layout.files });
-});
+roomy.addEventListener("change", () =>
+  showFiles(roomy.matches && trail.step.files),
+);
 divider.setAttribute("aria-label", messages.filesWidth);
 for (const [button, label] of [
   [tocButton, messages.toc],
