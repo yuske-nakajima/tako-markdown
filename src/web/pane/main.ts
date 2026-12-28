@@ -13,7 +13,8 @@ import { icon } from "./dom.js";
 import { FilesPanel } from "./files.js";
 import { FindBar } from "./find-bar.js";
 import { reasonOf, request } from "./request.js";
-import { readStep, type Step, Trail } from "./trail.js";
+import { listenTakoLocation, setTakoLocation } from "./tako-location.js";
+import { parseStep, type Step, Trail } from "./trail.js";
 import { Viewer } from "./viewer.js";
 
 interface Opened {
@@ -287,14 +288,25 @@ const files = new FilesPanel(filesRoot, {
   },
   onQuery: (query) => trail.amend({ query }),
 });
-// ほかのサイトも、リンクでこのページを直接開かせられる。URL のファイルを開くのは、枠の中だけにする
-if (window.parent === window)
-  window.history.replaceState(null, "", window.location.pathname);
-/** 枠を読み込んだときの URL に書かれていた場所。 */
-const asked = readStep();
+/** ペインを読み込んだとき、tako の URL に書かれていた場所。 */
+let asked: Partial<Step> = {};
+/** 最初の場所が届いたか。ペインを出し始めたあとに届いたものは使わず、今の場所を書く。 */
+let isLocated = false;
+let isStarted = false;
 const trail = new Trail({
+  write: setTakoLocation,
   reading: () => viewer.reading,
   onReturn: returnTo,
+});
+
+const located = listenTakoLocation((location) => {
+  if (isLocated) trail.receive(location);
+  else if (isStarted) trail.receive(null);
+  else if (location !== null) {
+    asked = parseStep(location);
+    trail.start(location);
+  }
+  isLocated = true;
 });
 
 /** 戻る・進むで来た場所を出す。 */
@@ -476,7 +488,15 @@ async function showRecent(): Promise<void> {
   let reason = "";
   const recent = await request<OpenedDocument[]>("/documents");
   const paths = recent.map(({ path }) => path);
-  for (const path of new Set(asked.path ? [asked.path, ...paths] : paths)) {
+  // ほかのサイトも、場所を書いた tako の URL を開かせられる。利用者が開いたことのないファイルは開かない
+  const isKnown =
+    asked.path !== undefined &&
+    asked.path !== null &&
+    (paths.includes(asked.path) || files.has(asked.path));
+  if (asked.path && !isKnown) reason = `${messages.unlisted} ${asked.path}`;
+  for (const path of new Set(
+    asked.path && isKnown ? [asked.path, ...paths] : paths,
+  )) {
     // 待つ間に、利用者か Claude が別の文書を開いた
     if (latest !== attempts) return;
     attempts += 1;
@@ -486,6 +506,7 @@ async function showRecent(): Promise<void> {
         byUser: false,
         at: (path === asked.path && asked.at) || null,
       });
+      if (reason) showNotice(reason);
       return;
     } catch (error) {
       reason ||= reasonOf(error);
@@ -493,6 +514,8 @@ async function showRecent(): Promise<void> {
   }
   showNotice(reason);
 }
+await located;
+isStarted = true;
 await request<PaneLayout>("/layout").then(applyLayout, () => {});
 setFilesWidth(layout.filesWidth);
 files.setView(asked.view ?? layout.view);

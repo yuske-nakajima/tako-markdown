@@ -6,6 +6,7 @@ const JAPANESE = {
   documents: "開いた文書",
   dismiss: "閉じる",
   link: "リンク先はブラウザーで開いてください:",
+  unlisted: "URL のファイルは、一覧にも開いた文書にもないため開いていません:",
   notFound: "ファイルが見つかりません。",
   unsupported: "表示できるのは Markdown と HTML のファイルです。",
   tooLarge: "ファイルが大きすぎて表示できません。",
@@ -176,6 +177,8 @@ const ENGLISH: typeof JAPANESE = {
   documents: "Opened documents",
   dismiss: "Dismiss",
   link: "Open this link in your browser:",
+  unlisted:
+    "The file in the URL was not opened, because it is not in your lists or recent documents:",
   notFound: "The file was not found.",
   unsupported: "Only Markdown and HTML files can be shown.",
   tooLarge: "The file is too large to show.",

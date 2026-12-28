@@ -13,6 +13,8 @@ export interface Step {
 }
 
 export interface TrailHost {
+  /** 場所を tako の URL に書く。replace なら履歴を増やさない。 */
+  write(location: string, replace: boolean): void;
   /** 出している文書と、読んでいる位置。 */
   reading(): { path: string; top: number } | null;
   /**
@@ -30,9 +32,9 @@ export interface TrailHost {
 
 const VIEWS: ReadonlyArray<Step["view"]> = ["list", "folders", "favorites"];
 
-/** 今の URL が表す場所。書かれていないものは含めない。 */
-export function readStep(): Partial<Step> {
-  const parameters = new URLSearchParams(window.location.search);
+/** 場所を表す文字を読む。書かれていないものは含めない。 */
+export function parseStep(location: string): Partial<Step> {
+  const parameters = new URLSearchParams(location);
   const step: Partial<Step> = {};
   const path = parameters.get("path");
   if (path) step.path = path;
@@ -47,24 +49,16 @@ export function readStep(): Partial<Step> {
   return step;
 }
 
-function urlOf({ path, at, view, files, query }: Step): string {
-  const parameters = new URLSearchParams();
-  if (path !== null) parameters.set("path", path);
-  if (at) parameters.set("at", at);
-  parameters.set("view", view);
-  parameters.set("files", files ? "open" : "closed");
-  if (query) parameters.set("q", query);
-  return `${window.location.pathname}?${parameters}`;
-}
+const newKey = (): string => crypto.randomUUID().slice(0, 8);
 
 /**
- * ペインの場所を、枠の URL と履歴に持つ。
- * 枠の履歴は tako の画面の履歴に並ぶので、ブラウザーの戻る・進むがそのまま使える。
+ * ペインの場所を、tako の URL と履歴に持つ。
+ * 枠の中の履歴は、tako を読み直すと戻る・進むが届かなくなるので使わない。
  */
 export class Trail {
-  #step: Step;
+  #step: Step = { path: null, at: "", view: "list", files: false, query: "" };
   /** 読んでいる場所の印。一覧だけを変えた履歴は、同じ印を持つ。 */
-  #key = crypto.randomUUID() as string;
+  #key = newKey();
   readonly #tops = new Map<string, number>();
   /** 戻る・進むで移っている途中のもの。画面の位置は、まだ移った先のものではない。 */
   #returning: symbol | null = null;
@@ -72,34 +66,38 @@ export class Trail {
 
   constructor(host: TrailHost) {
     this.#host = host;
-    this.#step = {
-      path: null,
-      at: "",
-      view: "list",
-      files: false,
-      query: "",
-      ...readStep(),
-    };
-    this.#write("replaceState");
-    window.addEventListener("popstate", (event) => {
-      this.leave();
-      const from = this.#step;
-      this.#step = { ...from, at: "", query: "", ...readStep() };
-      const before = this.#key;
-      this.#key = (event.state as { key?: string } | null)?.key ?? "";
-      const returning = Symbol();
-      this.#returning = returning;
-      void host
-        .onReturn(
-          from,
-          this.#step,
-          this.#key !== before,
-          this.#tops.get(this.#key) ?? null,
-        )
-        .finally(() => {
-          if (this.#returning === returning) this.#returning = null;
-        });
-    });
+  }
+
+  /** ペインを読み込んだときの場所から始める。 */
+  start(location: string): void {
+    this.#step = { ...this.#step, ...parseStep(location) };
+    this.#key = new URLSearchParams(location).get("k") || this.#key;
+  }
+
+  /** 戻る・進むで場所が変わったとき。null は、場所を書いていない履歴に来たとき。 */
+  receive(location: string | null): void {
+    if (location === null) {
+      this.#write(true);
+      return;
+    }
+    if (location === this.#location()) return;
+    this.leave();
+    const from = this.#step;
+    this.#step = { ...from, at: "", query: "", ...parseStep(location) };
+    const before = this.#key;
+    this.#key = new URLSearchParams(location).get("k") ?? "";
+    const returning = Symbol();
+    this.#returning = returning;
+    void this.#host
+      .onReturn(
+        from,
+        this.#step,
+        this.#key !== before,
+        this.#tops.get(this.#key) ?? null,
+      )
+      .finally(() => {
+        if (this.#returning === returning) this.#returning = null;
+      });
   }
 
   get step(): Step {
@@ -128,25 +126,33 @@ export class Trail {
     if (next.path !== this.#step.path || next.at !== this.#step.at) {
       this.leave();
       this.#returning = null;
-      this.#key = crypto.randomUUID();
+      this.#key = newKey();
     }
     this.#step = next;
-    this.#write("pushState");
+    this.#write(false);
   }
 
   /** 履歴を増やさずに、今の場所を書き換える。 */
   amend(change: Partial<Step>): void {
     const before = this.#step;
     this.#step = { ...before, ...change };
-    if (this.#step.path !== before.path) this.#key = crypto.randomUUID();
-    this.#write("replaceState");
+    if (this.#step.path !== before.path) this.#key = newKey();
+    this.#write(true);
   }
 
-  #write(method: "pushState" | "replaceState"): void {
-    try {
-      window.history[method]({ key: this.#key }, "", urlOf(this.#step));
-    } catch {
-      // Safari は短い間に履歴を操作しすぎると SecurityError を投げる。履歴に残さずに続ける
-    }
+  #location(): string {
+    const { path, at, view, files, query } = this.#step;
+    const parameters = new URLSearchParams();
+    if (path !== null) parameters.set("path", path);
+    if (at) parameters.set("at", at);
+    parameters.set("view", view);
+    parameters.set("files", files ? "open" : "closed");
+    if (query) parameters.set("q", query);
+    parameters.set("k", this.#key);
+    return parameters.toString();
+  }
+
+  #write(replace: boolean): void {
+    this.#host.write(this.#location(), replace);
   }
 }
