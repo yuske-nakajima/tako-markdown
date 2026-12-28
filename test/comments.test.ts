@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { reviewRequest } from "../src/agent.js";
 import { anchorAt, locateAnchor } from "../src/anchor.js";
 import { CommentStore } from "../src/comment-store.js";
+import { collectImages, viewThread } from "../src/reply.js";
 import { followReview, separateArguments } from "../src/review.js";
 import { SharedFile } from "../src/shared-file.js";
 
@@ -165,6 +166,82 @@ describe("review コマンド", () => {
       ["comment", 1],
       ["unlinked", 1],
     ]);
+  });
+});
+
+describe("待っているコマンド", () => {
+  it("動いていることを示さなくなったら、待っていないとみなす", async () => {
+    const other = new CommentStore(path.join(root, "data"));
+    const review = await other.startReview(file, "s", undefined);
+    expect((await store.read()).reviews).toHaveLength(1);
+    const beat = path.join(root, "data/reviews", review.id);
+    utimesSync(beat, new Date(0), new Date(0));
+    expect((await store.read()).reviews).toEqual([]);
+    expect((await other.read()).reviews).toHaveLength(1);
+    await other.finishReview(review.id);
+    await expect(readFile(beat)).rejects.toThrow();
+  });
+
+  it("once は、外れた文章の知らせだけでは終わらない", async () => {
+    const at = { quote: "先に表示を出す。" };
+    const lost = await store.create(file, at, { kind: "agent" }, "a");
+    await writeFile(file, "# 別の話\n");
+    const reports: string[][] = [];
+    const done = followReview(store, file, {
+      session: "s",
+      once: true,
+      print: (added) => reports.push(added.map(({ event }) => event)),
+    });
+    await vi.waitFor(async () =>
+      expect((await store.read()).reviews).toHaveLength(1),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(reports).toEqual([]);
+    await store.reply(lost.id, { kind: "user" }, "b");
+    await done;
+    expect(reports).toEqual([["comment", "unlinked"]]);
+  });
+});
+
+describe("コメントの引用と返事", () => {
+  it("Markdown の記号を含む引用でも、文章を探す", async () => {
+    await writeFile(file, "**先に** `表示` を [出す](a.md)。\n");
+    const thread = await store.create(
+      file,
+      { quote: "**先に** `表示` を [出す](a.md)。" },
+      { kind: "agent" },
+      "x",
+    );
+    expect(thread.anchor?.exact).toBe("先に 表示 を 出す。");
+  });
+
+  it("行の中の HTML のあとの文も、文字として出す", async () => {
+    const thread = await store.create(file, null, { kind: "agent" }, "x");
+    for (const tag of ["pre", "code", "script", "style", "kbd"]) {
+      thread.comments = [
+        {
+          id: "c",
+          author: { kind: "agent" },
+          body: `a <${tag}> <img src=x onerror=alert(1) b`,
+          createdAt: 1,
+        },
+      ];
+      const html = viewThread(thread).comments[0]?.html;
+      expect(html).toContain("&lt;img");
+      expect(html).not.toMatch(/<(?!\/?p>)/);
+    }
+  });
+
+  it("コードの中の同じ書き方は、画像に置き換えない", async () => {
+    const image = path.join(root, "a.png");
+    await writeFile(image, Buffer.from("89504e470d0a1a0a00", "hex"));
+    const same = `![図](${image})`;
+    const body = `\`${same}\`\n\n\`\`\`\n${same}\n\`\`\`\n\n- 項目\n  ${same} 後\n`;
+    const result = await collectImages(body);
+    expect(result.uploads).toHaveLength(1);
+    expect(result.body).toBe(
+      body.replace(`  ${same}`, "  ![図](attachment:1)"),
+    );
   });
 });
 

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
 import type { Tokens } from "marked";
 import { writeAtomically } from "./atomic-file.js";
@@ -14,9 +14,12 @@ interface Task {
 const TASK =
   /^(\uFEFF?(?:[ \t]*(?:>|[-*+]|\d{1,9}[.)]))+[ \t]+)\[([ xX])\](?=[ \t]|$)/;
 
+/** Markdown から移った先のページが、ファイルの中身から値を作って書き戻しを頼めないようにする。 */
+const KEY = randomBytes(32);
+
 /** 描いたときの中身と、書き戻すときの中身が同じかを確かめるための値。 */
 export function revisionOf(source: string): string {
-  return createHash("sha256").update(source).digest("hex");
+  return createHmac("sha256", KEY).update(source).digest("hex");
 }
 
 /**

@@ -332,6 +332,7 @@ export class Viewer {
         // HTML の文書のスクリプトから、ファイルを変えさせない
         if (
           from.document.kind === "markdown" &&
+          from.intact &&
           navigator.userActivation.isActive
         )
           void this.#events

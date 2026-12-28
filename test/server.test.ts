@@ -578,7 +578,7 @@ describe("コメント", () => {
       images: [{ name: "a.png", type: "image/png", data: PNG }],
     });
     expect(created.status).toBe(200);
-    const { thread, message } = await created.json();
+    const { thread, comment, message } = await created.json();
     expect(message).toContain(thread);
     expect(message).toContain('"Ship it"');
     let seen = await view(id);
@@ -594,7 +594,10 @@ describe("コメント", () => {
     const image = await fetch(`${origin}/comment-images/${file}`);
     expect(image.headers.get("content-type")).toBe("image/png");
 
-    await post("/comments/delivered", { thread });
+    await post("/comments/delivered", { thread, comment: "ほかのコメント" });
+    seen = await view(id);
+    expect(seen.threads[0].delivery).toBe("waiting");
+    await post("/comments/delivered", { thread, comment });
     seen = await view(id);
     expect(seen.threads[0].delivery).toBe("thinking");
     expect(seen.files).toMatchObject([{ open: 1, thinking: true }]);

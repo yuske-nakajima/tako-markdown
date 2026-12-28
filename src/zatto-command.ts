@@ -25,7 +25,9 @@ export async function runImport(argv: string[]): Promise<void> {
     `ファイル ${result.files} 件、コメントのスレッド ${result.threads} 件を取り込みました。`,
   );
   if (result.lostImages > 0)
-    console.log(`見つからなかった画像: ${result.lostImages} 件`);
+    console.log(`写せなかった画像: ${result.lostImages} 件`);
+  if (result.lostThreads > 0)
+    console.log(`読めないので飛ばしたスレッド: ${result.lostThreads} 件`);
   for (const file of result.skipped)
     console.log(`開けない種類なので飛ばしました: ${file}`);
 }

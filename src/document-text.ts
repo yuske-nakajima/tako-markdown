@@ -4,7 +4,8 @@ import { type Anchor, anchorAt } from "./anchor.js";
 import { documentKind } from "./documents.js";
 import { readDocument } from "./encoding.js";
 import { decodeEntities, visibleText } from "./html.js";
-import { renderMarkdown } from "./markdown.js";
+import { plainText, renderMarkdown } from "./markdown.js";
+import type { OpenedDocument } from "./messages.js";
 import { compactText } from "./passage.js";
 
 /** 同じファイルを、シンボリックリンクを通した別の名前で指しても、同じ文書として扱うための場所。 */
@@ -32,11 +33,15 @@ export async function readDocumentText(file: string): Promise<string> {
 }
 
 /** 引用が指す文章。1 か所に決まらないときは、理由の誤りにする。 */
-export function anchorForQuote(text: string, quote: string): Anchor {
-  // HTML のファイルから写した引用は、タグと文字参照を含む
+export function anchorForQuote(
+  text: string,
+  quote: string,
+  kind: OpenedDocument["kind"],
+): Anchor {
+  // ファイルから写した引用は、Markdown の記号や、タグと文字参照を含む
   const written =
-    [quote, visibleText(quote)].find((item) =>
-      text.includes(compactText(item)),
+    [quote, kind === "markdown" ? plainText(quote) : visibleText(quote)].find(
+      (item) => text.includes(compactText(item)),
     ) ?? "";
   const needle = compactText(written);
   const start = needle ? text.indexOf(needle) : -1;

@@ -41,11 +41,11 @@ function texts(value: unknown, name: string): string[] {
 }
 
 function summary({ files }: Addition): AddResult {
-  const count = (wanted: string) =>
-    files.filter(({ status }) => status === wanted).length;
+  const listed = files.filter(({ entry }) => entry);
+  const added = listed.filter(({ status }) => status === "added").length;
   return {
-    added: count("added"),
-    existing: count("existing"),
+    added,
+    existing: listed.length - added,
     skipped: files.filter(({ entry }) => !entry).map((file) => file.path),
   };
 }

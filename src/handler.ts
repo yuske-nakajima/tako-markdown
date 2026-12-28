@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -13,6 +14,7 @@ import {
   type CommentsView,
   deliveryOf,
   isUnread,
+  type Thread,
   type Upload,
 } from "./comments.js";
 import { documentKey } from "./document-text.js";
@@ -129,6 +131,17 @@ export interface WebFiles {
   assets: Map<string, Buffer>;
 }
 
+/** 画面にビルドで埋め込んだスクリプトだけを許す、CSP の値。 */
+function scriptHashes(html: string): string {
+  const hashes = [
+    ...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi),
+  ].map(
+    ([, script = ""]) =>
+      `'sha256-${createHash("sha256").update(script).digest("base64")}'`,
+  );
+  return hashes.join(" ") || "'none'";
+}
+
 class RequestError extends Error {
   constructor(
     readonly status: number,
@@ -241,6 +254,7 @@ export function createHandler({
   response: ServerResponse,
 ) => Promise<void> {
   const lists = new WorkspaceActions(workspaces, comments);
+  const paneScripts = scriptHashes(web.pane);
 
   const openFile = async (file: string): Promise<OpenedDocument> => {
     const document = await documents.open(file);
@@ -370,6 +384,13 @@ export function createHandler({
     };
   };
 
+  /** 会話に送る文。送れたら、画面が comment を添えて知らせる。 */
+  const outgoing = (thread: Thread) => ({
+    thread: thread.id,
+    comment: thread.comments.at(-1)?.id ?? "",
+    message: commentMessage(thread),
+  });
+
   /** 画面からのコメントの操作。@returns 知らない操作なら undefined */
   const changeComments = async (
     action: string,
@@ -395,7 +416,7 @@ export function createHandler({
           text(),
           readUploads(body.images),
         );
-        return { thread: thread.id, message: commentMessage(thread) };
+        return outgoing(thread);
       }
       case "reply": {
         const thread = await comments.reply(
@@ -404,10 +425,10 @@ export function createHandler({
           text(),
           readUploads(body.images),
         );
-        return { thread: thread.id, message: commentMessage(thread) };
+        return outgoing(thread);
       }
       case "message":
-        return { message: commentMessage(await comments.get(threadId())) };
+        return outgoing(await comments.get(threadId()));
       case "resolve":
         await comments.resolve(threadId(), body.resolved !== false);
         return {};
@@ -415,8 +436,9 @@ export function createHandler({
         await comments.see(threadId());
         return {};
       case "delivered": {
-        const { id, comments: all } = await comments.get(threadId());
-        await comments.deliver(new Map([[id, all.at(-1)?.id ?? ""]]));
+        if (typeof body.comment !== "string")
+          throw new RequestError(400, "invalid", "コメントを指定してください");
+        await comments.deliver(new Map([[threadId(), body.comment]]));
         return {};
       }
       case "finish":
@@ -583,7 +605,7 @@ export function createHandler({
           .writeHead(200, {
             "content-type": "text/html; charset=utf-8",
             // 文書の枠が、ほかのサイトへ移らないようにする
-            "content-security-policy": `frame-src ${origin}/doc/; ${FRAME_ANCESTORS}`,
+            "content-security-policy": `frame-src ${origin}/doc/; script-src ${paneScripts}; ${FRAME_ANCESTORS}`,
           })
           .end(web.pane);
         return;

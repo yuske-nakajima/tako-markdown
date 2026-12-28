@@ -31,7 +31,9 @@ async function removeStaleLock(file: string): Promise<void> {
   await rename(file, taken).catch(ignoreMissing);
   const info = await stat(taken).catch(ignoreMissing);
   // 確かめたあとに、ほかのプロセスが取り直したロックを動かしてしまったら、元に戻す
-  if (info && info.ino !== seen.ino) await link(taken, file).catch(() => {});
+  // 消した inode の番号はすぐ使い回されることがあるので、時刻も比べる
+  if (info && (info.ino !== seen.ino || info.mtimeMs !== seen.mtimeMs))
+    await link(taken, file).catch(() => {});
   await unlink(taken).catch(ignoreMissing);
 }
 

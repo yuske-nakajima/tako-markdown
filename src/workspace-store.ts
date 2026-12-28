@@ -47,6 +47,7 @@ export interface AddedFile {
   status: "added" | "existing" | "missing" | "unsupported";
   workspace: string;
   reason: RouteReason;
+  /** 一覧にあるもの。前に足していれば、いまは見つからなくても付く。 */
   entry?: WorkspaceEntry;
   /** 同じファイルが入っている、ほかのワークスペース。 */
   alsoIn: string[];
@@ -402,8 +403,13 @@ export class WorkspaceStore {
             )
             .map(({ id }) => id),
         };
-        if (status !== "found") return { ...result, status };
         const existing = known.get(workspace)?.get(file);
+        if (status !== "found")
+          return {
+            ...result,
+            status,
+            ...(existing ? { entry: existing } : {}),
+          };
         if (existing) return { ...result, status: "existing", entry: existing };
         const entry = { id: newId(), path: file, title, addedAt: now };
         workspace.entries.push(entry);

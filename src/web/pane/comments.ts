@@ -15,6 +15,13 @@ import { button, element } from "./dom.js";
 import { reasonOf, request } from "./request.js";
 import { sendTakoMessage } from "./tako-message.js";
 
+/** 会話に送る文と、その中のコメント。 */
+interface Outgoing {
+  thread: string;
+  comment: string;
+  message: string;
+}
+
 const EMPTY: CommentsView = {
   path: null,
   threads: [],
@@ -67,8 +74,8 @@ export class CommentsPanel {
   #draft: { anchor: Anchor | null; composer: Composer } | null = null;
   #showsResolved = false;
   readonly #cards = new Map<string, Card>();
-  /** 会話に送っている途中のスレッド。 */
-  readonly #sending = new Set<string>();
+  /** 会話に送っている途中の、スレッドごとのコメントの数。 */
+  readonly #sending = new Map<string, number>();
   /** 開いてから届いた、未読だった返事のスレッド。 */
   readonly #fresh = new Set<string>();
   #latest = 0;
@@ -217,57 +224,50 @@ export class CommentsPanel {
     text: string,
     images: Upload[],
   ): Promise<void> {
-    const { thread, message } = await request<{
-      thread: string;
-      message: string;
-    }>("/comments/create", {
+    const sent = await request<Outgoing>("/comments/create", {
       document,
       anchor: this.#draft?.anchor ?? null,
       text,
       images,
     });
     this.#draft = null;
-    this.#active = thread;
-    this.#afterWriting(thread, message);
+    this.#active = sent.thread;
+    this.#afterWriting(sent);
   }
 
   async #reply(thread: string, text: string, images: Upload[]): Promise<void> {
-    const { message } = await request<{ message: string }>("/comments/reply", {
-      thread,
-      text,
-      images,
-    });
-    this.#afterWriting(thread, message);
+    this.#afterWriting(
+      await request<Outgoing>("/comments/reply", { thread, text, images }),
+    );
   }
 
   /** 待っているコマンドがなければ、tako の会話に送る。 */
-  #afterWriting(thread: string, message: string): void {
-    if (!this.#view.review) this.#run(() => this.#deliver(thread, message));
+  #afterWriting(sent: Outgoing): void {
+    if (!this.#view.review) this.#run(() => this.#deliver(sent));
     this.#run(() => this.refresh());
   }
 
-  async #deliver(thread: string, message?: string): Promise<void> {
-    if (this.#sending.has(thread)) return;
-    this.#sending.add(thread);
-    this.#draw();
+  async #deliver({ thread, comment, message }: Outgoing): Promise<void> {
+    // 利用者の操作の直後しか送れないので、前の返事を待たずに送る
+    const count = (change: number) => {
+      const left = (this.#sending.get(thread) ?? 0) + change;
+      if (left > 0) this.#sending.set(thread, left);
+      else this.#sending.delete(thread);
+      this.#draw();
+    };
+    count(1);
     try {
-      const text = message ?? (await this.#messageOf(thread));
-      if (await sendTakoMessage(text))
-        await request("/comments/delivered", { thread });
+      if (await sendTakoMessage(message))
+        await request("/comments/delivered", { thread, comment });
       else this.#host.notice(messages.notSent);
     } finally {
-      this.#sending.delete(thread);
-      this.#draw();
+      count(-1);
     }
     await this.refresh();
   }
 
-  async #messageOf(thread: string): Promise<string> {
-    const { message } = await request<{ message: string }>(
-      "/comments/message",
-      { thread },
-    );
-    return message;
+  #outgoing(thread: string): Promise<Outgoing> {
+    return request<Outgoing>("/comments/message", { thread });
   }
 
   #copy(text: string, done: string): void {
@@ -503,18 +503,24 @@ export class CommentsPanel {
         : this.#view.review
           ? messages.waitingReview
           : messages.unsent;
-    const canSend = isWaiting && !isSending && !this.#view.review;
+    // 会話が中断されると、渡したコメントも読まれないことがある
+    const canSend = !isSending && !this.#view.review;
     return [
       element(
         "div",
         { className: "delivery" },
         element("span", {}, label),
         canSend &&
-          button(messages.sendToChat, () => this.#run(() => this.#deliver(id))),
+          button(isWaiting ? messages.sendToChat : messages.sendAgain, () =>
+            this.#run(async () => this.#deliver(await this.#outgoing(id))),
+          ),
         canSend &&
           button(messages.copyMessage, () =>
             this.#run(async () =>
-              this.#copy(await this.#messageOf(id), messages.messageCopied),
+              this.#copy(
+                (await this.#outgoing(id)).message,
+                messages.messageCopied,
+              ),
             ),
           ),
       ),

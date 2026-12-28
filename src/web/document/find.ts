@@ -98,8 +98,21 @@ export function setUpFind(reveal: (range: Range) => void): Finder {
   let matches: Range[] = [];
   let current = -1;
 
+  /** 読んでいる位置に、いちばん近い一致。 */
+  const nearest = (): number => {
+    let found = 0;
+    let least = Number.POSITIVE_INFINITY;
+    for (const [index, range] of matches.entries()) {
+      const { top, bottom } = range.getBoundingClientRect();
+      const distance = Math.abs((top + bottom - window.innerHeight) / 2);
+      if (distance < least) [found, least] = [index, distance];
+    }
+    return found;
+  };
+
   const choose = (to: FindStep): number => {
-    if (matches.length === 0 || to === "stay") return -1;
+    if (matches.length === 0) return -1;
+    if (to === "stay") return current >= 0 ? current : nearest();
     if (to === "next") return (current + 1) % matches.length;
     if (to === "previous")
       return (Math.max(current, 0) - 1 + matches.length) % matches.length;
@@ -117,6 +130,9 @@ export function setUpFind(reveal: (range: Range) => void): Finder {
       if (query !== last || isStale || matches.length === 0) {
         last = query;
         matches = findText(document, query);
+        // 描き直された文書では、読んでいた位置から続ける
+        if (isStale) current = nearest();
+        else if (to === "stay") current = -1;
       }
       current = choose(to);
       const chosen = matches[current];
@@ -128,7 +144,7 @@ export function setUpFind(reveal: (range: Range) => void): Finder {
         registry.set(NAME, rest);
         registry.set(ACTIVE_NAME, active);
       }
-      if (chosen) reveal(chosen);
+      if (chosen && to !== "stay") reveal(chosen);
       return { current: current + 1, total: matches.length };
     },
   };

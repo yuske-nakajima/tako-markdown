@@ -794,8 +794,7 @@ export class FilesPanel {
     if (answer === null) return;
     const result = await this.#run<ZattoResult>("import-zatto", {});
     if (!result) return;
-    const { files, threads, lostImages, skipped } = result;
-    this.#host.notice(messages.imported(files, threads, lostImages, skipped));
+    this.#host.notice(messages.imported(result));
   }
 
   async #exportList(): Promise<void> {

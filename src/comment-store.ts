@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, unlink, writeFile } from "node:fs/promises";
+import { mkdir, stat, unlink, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { type Anchor, isAnchor, locateAnchor } from "./anchor.js";
 import {
@@ -20,6 +20,7 @@ import {
   documentKey,
   readDocumentText,
 } from "./document-text.js";
+import { documentKind } from "./documents.js";
 import { SharedFile } from "./shared-file.js";
 
 interface CommentData {
@@ -35,6 +36,11 @@ export type ImportedThread = Omit<Thread, "comments"> & {
 
 /** 操作を断る理由。呼び出し元にそのまま見せる。 */
 export class CommentError extends Error {}
+
+/** 待っているコマンドが、動いていることを示す間隔。 */
+const BEAT_MS = 5_000;
+/** これより長く示されなければ、止まったとみなす。 */
+const SILENT_MS = 30_000;
 
 const SIGNATURES: Record<ImageType, (bytes: Buffer) => boolean> = {
   "image/png": (bytes) =>
@@ -93,6 +99,15 @@ function isAlive(pid: number): boolean {
   }
 }
 
+/** 付けられる種類と大きさの画像か。 */
+export function isImage(type: string, bytes: Buffer): type is ImageType {
+  return (
+    bytes.length <= COMMENT_LIMITS.imageBytes &&
+    Object.hasOwn(IMAGE_EXTENSIONS, type) &&
+    SIGNATURES[type as ImageType](bytes)
+  );
+}
+
 function checkBody(body: string, uploads: Upload[]): void {
   if (!body.trim() && uploads.length === 0)
     throw new CommentError("The comment is empty.");
@@ -124,6 +139,9 @@ export async function findUnlinked(threads: Thread[]): Promise<Thread[]> {
 export class CommentStore {
   readonly #shared: SharedFile<CommentData>;
   readonly #images: string;
+  /** 待っているコマンドごとに 1 つのファイルを置き、更新の時刻で動いていることを示す。 */
+  readonly #beats: string;
+  readonly #beating = new Map<string, NodeJS.Timeout>();
 
   constructor(directory: string) {
     this.#shared = new SharedFile<CommentData>(
@@ -132,6 +150,7 @@ export class CommentStore {
       isCommentData,
     );
     this.#images = path.join(directory, "comment-images");
+    this.#beats = path.join(directory, "reviews");
   }
 
   watch(listener: () => void): () => void {
@@ -141,7 +160,7 @@ export class CommentStore {
   /** @returns すべてのスレッドと、今も待っているコマンド */
   async read(): Promise<{ threads: Thread[]; reviews: Review[] }> {
     const { threads, reviews } = await this.#shared.read();
-    return { threads, reviews: reviews.filter(({ pid }) => isAlive(pid)) };
+    return { threads, reviews: await this.#waiting(reviews) };
   }
 
   async list(file: string): Promise<Thread[]> {
@@ -271,20 +290,59 @@ export class CommentStore {
       ...(client ? { client } : {}),
       pid: process.pid,
     };
+    const beat = path.join(this.#beats, review.id);
+    await mkdir(this.#beats, { recursive: true, mode: 0o700 });
+    await writeFile(beat, "", { mode: 0o600 });
+    const timer = setInterval(() => {
+      const now = new Date();
+      // ほかのプロセスが終わらせると、ファイルはなくなっている
+      utimes(beat, now, now).catch(() => {});
+    }, BEAT_MS);
+    timer.unref();
+    this.#beating.set(review.id, timer);
+    let removed: Review[] = [];
     await this.#shared.update((data) => {
-      data.reviews = data.reviews.filter(
+      const kept = data.reviews.filter(
         (item) => item.path !== review.path && isAlive(item.pid),
       );
-      data.reviews.push(review);
+      removed = data.reviews.filter((item) => !kept.includes(item));
+      data.reviews = [...kept, review];
     });
+    await Promise.all(removed.map(({ id }) => this.#removeBeat(id)));
     return review;
   }
 
+  /** プロセスの番号は使い回されるので、動いていることを示し続けているかも確かめる。 */
+  async #waiting(reviews: Review[]): Promise<Review[]> {
+    const states = await Promise.all(
+      reviews.map(async ({ id, pid }) => {
+        // 自分の分は、スリープから戻った直後のように時刻が古くても待っている
+        if (this.#beating.has(id)) return true;
+        if (!isAlive(pid)) return false;
+        const beat = await stat(
+          path.join(this.#beats, path.basename(id)),
+        ).catch(() => null);
+        return beat !== null && Date.now() - beat.mtimeMs < SILENT_MS;
+      }),
+    );
+    return reviews.filter((_review, index) => states[index]);
+  }
+
+  #removeBeat(id: string): Promise<void> {
+    return unlink(path.join(this.#beats, path.basename(id))).catch(() => {});
+  }
+
   /** 待っているコマンドを終わらせる。コマンドは、自分の記録が消えたことで終わりを知る。 */
-  finishReview(id: string): Promise<void> {
-    return this.#shared.update((data) => {
-      data.reviews = data.reviews.filter((item) => item.id !== id);
+  async finishReview(id: string): Promise<void> {
+    clearInterval(this.#beating.get(id));
+    this.#beating.delete(id);
+    const isKnown = await this.#shared.update((data) => {
+      const rest = data.reviews.filter((item) => item.id !== id);
+      const found = rest.length < data.reviews.length;
+      data.reviews = rest;
+      return found;
     });
+    if (isKnown) await this.#removeBeat(id);
   }
 
   /** @returns 保存した画像の場所。コメントに付いていないものは null */
@@ -338,7 +396,7 @@ export class CommentStore {
         throw new CommentError(
           `Images can be at most ${COMMENT_LIMITS.imageBytes / 1024 / 1024} MB: ${name}`,
         );
-      if (!Object.hasOwn(IMAGE_EXTENSIONS, type) || !SIGNATURES[type](bytes))
+      if (!isImage(type, bytes))
         throw new CommentError(
           `Only PNG, JPEG, WebP, and GIF images can be attached: ${name}`,
         );
@@ -390,7 +448,7 @@ export class CommentStore {
     });
     let anchor: Anchor;
     try {
-      anchor = anchorForQuote(text, quote);
+      anchor = anchorForQuote(text, quote, documentKind(file) ?? "markdown");
     } catch (error) {
       throw new CommentError((error as Error).message);
     }

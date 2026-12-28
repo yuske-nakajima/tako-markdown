@@ -3,6 +3,7 @@ import {
   mkdir,
   readdir,
   readFile,
+  rename,
   symlink,
   unlink,
   writeFile,
@@ -250,6 +251,13 @@ describe("フォルダーと読み込み", () => {
     await actions.run("import", { workspace, list, replace: true });
     expect(await names()).toEqual(["a.md", "b.md"]);
     expect(await names("favorites")).toEqual(["b.md"]);
+    // 外付けのディスクを外したときのように、いまは見つからないファイルも残す
+    await rename(at("b.md"), at("away.md"));
+    expect(
+      await actions.run("import", { workspace, list, replace: true }),
+    ).toMatchObject({ existing: 2, skipped: [] });
+    expect(await names("favorites")).toEqual(["b.md"]);
+    await rename(at("away.md"), at("b.md"));
     await expect(
       actions.run("import", {
         workspace,
@@ -373,6 +381,8 @@ describe("検索", () => {
     expect(files).toMatchObject([{ title: "日本 — ©", matches: 1 }]);
     const text = await readDocumentText(file);
     for (const quote of ["日本 — b", "日本 &mdash; b"])
-      expect(locateAnchor(text, anchorForQuote(text, quote))?.start).toBe(0);
+      expect(
+        locateAnchor(text, anchorForQuote(text, quote, "html"))?.start,
+      ).toBe(0);
   });
 });

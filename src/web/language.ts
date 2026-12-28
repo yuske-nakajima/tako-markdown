@@ -1,3 +1,5 @@
+import type { ZattoResult } from "../workspaces.js";
+
 const JAPANESE = {
   empty:
     "開いている文書はありません。一覧から選ぶか、Claude に Markdown か HTML のファイルを見せるよう頼んでください。",
@@ -48,6 +50,7 @@ const JAPANESE = {
   thinking: "考えています…",
   delivered: "渡しました。返事はまだありません",
   sendToChat: "会話に送る",
+  sendAgain: "もう一度送る",
   copyMessage: "文をコピー",
   copyRequest: "レビューの依頼をコピー",
   requestHint:
@@ -130,15 +133,19 @@ const JAPANESE = {
   importZattoHint:
     "ワークスペース、お気に入り、振り分け、コメントを写します。zatto のデータは変わりません。すでに写したものは飛ばします。",
   import: "取り込む",
-  imported: (
-    files: number,
-    threads: number,
-    lostImages: number,
-    skipped: string[],
-  ) =>
+  imported: ({
+    files,
+    threads,
+    lostImages,
+    lostThreads,
+    skipped,
+  }: ZattoResult) =>
     [
       `ファイル ${files} 件、コメント ${threads} 件を取り込みました。`,
-      lostImages > 0 ? `画像 ${lostImages} 件は見つかりませんでした。` : "",
+      lostImages > 0 ? `画像 ${lostImages} 件は写せませんでした。` : "",
+      lostThreads > 0
+        ? `コメント ${lostThreads} 件は読めないので飛ばしました。`
+        : "",
       skipped.length > 0
         ? `開けないので飛ばしました: ${skipped.join("、")}`
         : "",
@@ -212,6 +219,7 @@ const ENGLISH: typeof JAPANESE = {
   thinking: "Thinking…",
   delivered: "Sent. No reply yet",
   sendToChat: "Send to the conversation",
+  sendAgain: "Send again",
   copyMessage: "Copy as text",
   copyRequest: "Copy a review request",
   requestHint:
@@ -295,11 +303,14 @@ const ENGLISH: typeof JAPANESE = {
   importZattoHint:
     "Copies workspaces, favorites, routing, and comments. The zatto data stays as it is, and anything already copied is skipped.",
   import: "Import",
-  imported: (files, threads, lostImages, skipped) =>
+  imported: ({ files, threads, lostImages, lostThreads, skipped }) =>
     [
       `Imported ${files} ${files === 1 ? "file" : "files"} and ${threads} comment ${threads === 1 ? "thread" : "threads"}.`,
       lostImages > 0
-        ? ` ${lostImages} ${lostImages === 1 ? "image was" : "images were"} not found.`
+        ? ` ${lostImages} ${lostImages === 1 ? "image" : "images"} could not be copied.`
+        : "",
+      lostThreads > 0
+        ? ` Skipped ${lostThreads} unreadable comment ${lostThreads === 1 ? "thread" : "threads"}.`
         : "",
       skipped.length > 0
         ? ` Skipped because they cannot be opened: ${skipped.join(", ")}`

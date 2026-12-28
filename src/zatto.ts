@@ -5,9 +5,10 @@ import path from "node:path";
 import {
   type CommentStore,
   type ImportedThread,
+  isImage,
   isThread,
 } from "./comment-store.js";
-import type { Author, Upload } from "./comments.js";
+import { type Author, COMMENT_LIMITS, type Upload } from "./comments.js";
 import { documentKey } from "./document-text.js";
 import { documentKind } from "./documents.js";
 import { WorkspaceError, type WorkspaceStore } from "./workspace-store.js";
@@ -19,6 +20,8 @@ import {
   type WorkspaceEntry,
   type ZattoResult,
 } from "./workspaces.js";
+
+const isText = (value: unknown): value is string => typeof value === "string";
 
 interface ZattoWorkspace extends Omit<Workspace, "entries"> {
   entries: Array<Omit<WorkspaceEntry, "path"> & { absPath: string }>;
@@ -138,23 +141,29 @@ async function readThreads(directory: string): Promise<ZattoThread[]> {
     | null
     | undefined;
   if (value === undefined) return [];
-  if (
-    value?.version !== 1 ||
-    !Array.isArray(value.threads) ||
-    !value.threads.every(
-      (thread) =>
-        typeof thread?.entryId === "string" &&
-        Array.isArray(thread.comments) &&
-        thread.comments.every(
-          ({ author }) => author?.kind === "user" || author?.kind === "llm",
-        ),
-    )
-  )
+  if (value?.version !== 1 || !Array.isArray(value.threads))
     throw invalid(file);
   return value.threads;
 }
 
-const isText = (value: unknown): value is string => typeof value === "string";
+/** 変換に要る形か。残りの形は、変換したあとに確かめる。 */
+function isConvertible(thread: ZattoThread | null): thread is ZattoThread {
+  return (
+    isText(thread?.id) &&
+    Array.isArray(thread.comments) &&
+    thread.comments.every(
+      (comment) =>
+        (comment?.author?.kind === "user" || comment?.author?.kind === "llm") &&
+        isText(comment.body) &&
+        (comment.attachments === undefined ||
+          (Array.isArray(comment.attachments) &&
+            comment.attachments.every(
+              (image) =>
+                isText(image?.name) && isText(image.type) && isText(image.path),
+            ))),
+    )
+  );
+}
 
 /** お気に入りは、すでにあるものの後ろに、zatto での順で足す。 */
 function addEntries(
@@ -261,13 +270,17 @@ async function convertThread(
       const bytes = await readFile(
         path.join(directory, "review-attachments", path.basename(image.path)),
       ).catch(() => null);
-      if (!bytes) {
+      if (
+        !bytes ||
+        !isImage(image.type, bytes) ||
+        uploads.length >= COMMENT_LIMITS.images
+      ) {
         lostImages += 1;
         continue;
       }
       uploads.push({
         name: image.name,
-        type: image.type as Upload["type"],
+        type: image.type,
         data: bytes.toString("base64"),
       });
       numbers.set(index + 1, uploads.length);
@@ -331,7 +344,12 @@ export async function importZatto(
   const known = new Set((await comments.read()).threads.map(({ id }) => id));
   const converted: ImportedThread[] = [];
   let lostImages = 0;
+  let lostThreads = 0;
   for (const thread of threads) {
+    if (!isConvertible(thread)) {
+      lostThreads += 1;
+      continue;
+    }
     const file = files.get(thread.entryId);
     if (!file || known.has(threadId(thread.id))) continue;
     const result = await convertThread(
@@ -339,8 +357,10 @@ export async function importZatto(
       await documentKey(file),
       directory,
     );
-    if (!isThread(result.thread))
-      throw invalid(path.join(directory, "threads.json"));
+    if (!isThread(result.thread)) {
+      lostThreads += 1;
+      continue;
+    }
     converted.push(result.thread);
     lostImages += result.lostImages;
   }
@@ -354,6 +374,7 @@ export async function importZatto(
   return {
     files: importedFiles,
     threads: importedThreads,
+    lostThreads,
     lostImages,
     skipped: [...skipped],
   };

@@ -79,6 +79,8 @@ export interface ZattoResult {
   threads: number;
   /** 見つからなかった画像の数。 */
   lostImages: number;
+  /** 読めない形なので飛ばしたスレッド。 */
+  lostThreads: number;
   /** 開けない種類なので飛ばしたファイル。 */
   skipped: string[];
 }

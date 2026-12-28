@@ -148,13 +148,22 @@ export async function followReview(
     await new Promise<void>((resolve, reject) => {
       let running = Promise.resolve();
       let ended = false;
+      const held: Report[] = [];
       const check = () => {
         running = running
           .then(async () => {
             if (ended) return;
             const reports = await collect();
+            // 1 度だけ出すときは、文章が外れた知らせだけでは終わらず、コメントに添える
+            if (
+              options.once &&
+              reports.every(({ event }) => event === "unlinked")
+            ) {
+              held.push(...reports);
+              return;
+            }
             if (reports.length === 0) return;
-            options.print(reports);
+            options.print([...reports, ...held.splice(0)]);
             if (
               options.once ||
               reports.some(({ event }) => event === "finished")

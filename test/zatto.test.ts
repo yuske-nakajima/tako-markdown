@@ -129,6 +129,7 @@ describe("importZatto", () => {
     expect(await importZatto(lists, comments, zatto)).toEqual({
       files: 3,
       threads: 1,
+      lostThreads: 0,
       lostImages: 1,
       skipped: [at("notes.txt")],
     });
@@ -164,6 +165,36 @@ describe("importZatto", () => {
     const image = reply?.attachments?.[0];
     expect(image?.path.startsWith(at("data"))).toBe(true);
     expect(await readFile(image?.path ?? "")).toEqual(PNG);
+  });
+
+  it("読めないスレッドと画像だけを飛ばす", async () => {
+    const file = path.join(zatto, "threads.json");
+    const { threads } = JSON.parse(await readFile(file, "utf8"));
+    const [good] = threads;
+    good.comments[1].attachments[0] = {
+      id: "img",
+      name: "img.png",
+      type: "image/svg+xml",
+      path: "/elsewhere/img.png",
+    };
+    const user = { kind: "user" };
+    await save("threads.json", {
+      version: 1,
+      threads: [
+        null,
+        { id: "x", entryId: "e1", comments: [{ author: null }] },
+        { ...good, id: "y", createdAt: "昨日" },
+        { ...good, id: "z", comments: [] },
+        { ...good, id: "w", comments: [{ id: "c", author: user, body: 1 }] },
+        good,
+      ],
+    });
+    expect(await importZatto(lists, comments, zatto)).toMatchObject({
+      files: 3,
+      threads: 1,
+      lostThreads: 5,
+      lostImages: 1,
+    });
   });
 
   it("もう一度行っても増えず、使い始めたあとの変更を残す", async () => {

@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderMarkdown } from "../src/markdown.js";
-import { findText, matchForLines } from "../src/web/document/find.js";
+import {
+  findText,
+  matchForLines,
+  setUpFind,
+} from "../src/web/document/find.js";
 
 function draw(source: string): void {
   document.body.innerHTML = `<article data-lines="${source.split("\n").length}">${renderMarkdown(source).html}</article>`;
@@ -37,6 +41,29 @@ describe("findText", () => {
     document.body.innerHTML =
       "<p hidden>apple</p><script>apple</script><p>apple</p>";
     expect(found("apple")).toHaveLength(1);
+  });
+});
+
+describe("setUpFind", () => {
+  it("検索欄を開き直しても、読んでいる位置の一致から続ける", () => {
+    draw("apple\n\napple\n\napple\n\napple");
+    const paragraphs = [...document.querySelectorAll("p")];
+    // 3 つ目の段落が、画面の中ほどにある
+    // jsdom の Range は、位置を測る関数を持たない
+    Range.prototype.getBoundingClientRect = function (this: Range) {
+      const index = paragraphs.indexOf(
+        this.startContainer.parentElement as HTMLParagraphElement,
+      );
+      const top = window.innerHeight / 2 + (index - 2) * 300;
+      return { top, bottom: top + 20 } as DOMRect;
+    };
+    const reveal = vi.fn();
+    const finder = setUpFind(reveal);
+    expect(finder.find("apple", "stay")).toEqual({ current: 3, total: 4 });
+    expect(reveal).not.toHaveBeenCalled();
+    expect(finder.find("apple", "next")).toEqual({ current: 4, total: 4 });
+    expect(finder.find("apple", "stay")).toEqual({ current: 4, total: 4 });
+    expect(finder.find("", "stay")).toEqual({ current: 0, total: 0 });
   });
 });
 
