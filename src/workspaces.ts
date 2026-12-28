@@ -69,8 +69,6 @@ export interface WorkspacesView {
   favorites: string[];
   /** ファイルを選ぶ OS の画面を出せるか。 */
   picker: boolean;
-  /** 取り込める zatto のデータがあるか。 */
-  zatto: boolean;
 }
 
 /** zatto のデータを取り込んだ結果。 */

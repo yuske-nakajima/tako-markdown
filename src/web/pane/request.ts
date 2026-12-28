@@ -35,9 +35,6 @@ export function reasonOf(error: unknown): string {
       return messages.tooMany;
     case "not-absolute":
       return messages.notAbsolute;
-    case "no-zatto":
-    case "not-zatto":
-      return messages.zattoUnreadable;
     case "not-list":
       return messages.notList;
     case "picker":

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile, stat } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -58,12 +58,6 @@ export function zattoDirectory(env = process.env): string {
 
 /** 複数のワークスペースを持つ版は workspaces.json、持たない版は session.json に一覧を残す。 */
 const LIST_FILES = ["workspaces.json", "session.json"];
-
-export async function hasZatto(directory = zattoDirectory()): Promise<boolean> {
-  for (const name of LIST_FILES)
-    if (await stat(path.join(directory, name)).catch(() => null)) return true;
-  return false;
-}
 
 async function readJson(file: string): Promise<unknown> {
   let source: string;

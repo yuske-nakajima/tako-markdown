@@ -1,6 +1,5 @@
 import { stat } from "node:fs/promises";
 import path from "node:path";
-import type { CommentStore } from "./comment-store.js";
 import { documentKey } from "./document-text.js";
 import { listFolder } from "./folder.js";
 import { expandHome } from "./home.js";
@@ -19,7 +18,6 @@ import {
   type SearchView,
   type WorkspacesView,
 } from "./workspaces.js";
-import { hasZatto, importZatto } from "./zatto.js";
 
 type Body = Record<string, unknown>;
 
@@ -74,10 +72,7 @@ function readExchange(value: unknown): string[] {
 export class WorkspaceActions {
   #picking = false;
 
-  constructor(
-    private readonly store: WorkspaceStore,
-    private readonly comments: CommentStore,
-  ) {}
+  constructor(private readonly store: WorkspaceStore) {}
 
   async view(): Promise<WorkspacesView> {
     const data = await this.store.read();
@@ -105,7 +100,6 @@ export class WorkspaceActions {
       ),
       favorites: orderedFavorites(entries).map(({ id }) => id),
       picker: hasPicker,
-      zatto: await hasZatto(),
     };
   }
 
@@ -191,8 +185,6 @@ export class WorkspaceActions {
             : await store.add(files, { workspace: target, limit: null }),
         );
       }
-      case "import-zatto":
-        return importZatto(store, this.comments);
       default:
         return undefined;
     }
