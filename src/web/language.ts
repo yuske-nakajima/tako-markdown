@@ -1,5 +1,3 @@
-import type { ZattoResult } from "../workspaces.js";
-
 const JAPANESE = {
   empty:
     "開いている文書はありません。一覧から選ぶか、Claude に Markdown か HTML のファイルを見せるよう頼んでください。",
@@ -131,28 +129,6 @@ const JAPANESE = {
   importMerge: "いまの一覧に足す",
   importReplace: "置き換える",
   listFile: "書き出した JSON ファイル",
-  importZatto: "zatto から取り込む…",
-  importZattoHint:
-    "ワークスペース、お気に入り、振り分け、コメントを写します。zatto のデータは変わりません。すでに写したものは飛ばします。",
-  import: "取り込む",
-  imported: ({
-    files,
-    threads,
-    lostImages,
-    lostThreads,
-    skipped,
-  }: ZattoResult) =>
-    [
-      `ファイル ${files} 件、コメント ${threads} 件を取り込みました。`,
-      lostImages > 0 ? `画像 ${lostImages} 件は写せませんでした。` : "",
-      lostThreads > 0
-        ? `コメント ${lostThreads} 件は読めないので飛ばしました。`
-        : "",
-      skipped.length > 0
-        ? `開けないので飛ばしました: ${skipped.join("、")}`
-        : "",
-    ].join(""),
-  zattoUnreadable: "zatto のデータを読めません。",
   exportList: "一覧を書き出す…",
   exportHint:
     "このマシンのファイルの場所がそのまま入るので、人に渡すときは中身を確かめてください。",
@@ -304,24 +280,6 @@ const ENGLISH: typeof JAPANESE = {
   importMerge: "Add to this list",
   importReplace: "Replace this list",
   listFile: "Exported JSON file",
-  importZatto: "Import from zatto…",
-  importZattoHint:
-    "Copies workspaces, favorites, routing, and comments. The zatto data stays as it is, and anything already copied is skipped.",
-  import: "Import",
-  imported: ({ files, threads, lostImages, lostThreads, skipped }) =>
-    [
-      `Imported ${files} ${files === 1 ? "file" : "files"} and ${threads} comment ${threads === 1 ? "thread" : "threads"}.`,
-      lostImages > 0
-        ? ` ${lostImages} ${lostImages === 1 ? "image" : "images"} could not be copied.`
-        : "",
-      lostThreads > 0
-        ? ` Skipped ${lostThreads} unreadable comment ${lostThreads === 1 ? "thread" : "threads"}.`
-        : "",
-      skipped.length > 0
-        ? ` Skipped because they cannot be opened: ${skipped.join(", ")}`
-        : "",
-    ].join(""),
-  zattoUnreadable: "The zatto data cannot be read.",
   exportList: "Export the list…",
   exportHint:
     "It contains the paths of files on this machine. Check it before you give it to anyone.",

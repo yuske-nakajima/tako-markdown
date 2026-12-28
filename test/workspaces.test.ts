@@ -13,7 +13,6 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { locateAnchor } from "../src/anchor.js";
 import { BACKUP_LIMIT } from "../src/backups.js";
-import { CommentStore } from "../src/comment-store.js";
 import { anchorForQuote, readDocumentText } from "../src/document-text.js";
 import { searchEntries } from "../src/search.js";
 import { WorkspaceActions } from "../src/workspace-actions.js";
@@ -37,7 +36,7 @@ beforeEach(() => {
   root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "tako-markdown-")));
   data = at("data");
   store = new WorkspaceStore(data);
-  actions = new WorkspaceActions(store, new CommentStore(at("data")));
+  actions = new WorkspaceActions(store);
 });
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));

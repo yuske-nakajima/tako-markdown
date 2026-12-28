@@ -253,7 +253,7 @@ export function createHandler({
   request: IncomingMessage,
   response: ServerResponse,
 ) => Promise<void> {
-  const lists = new WorkspaceActions(workspaces, comments);
+  const lists = new WorkspaceActions(workspaces);
   const paneScripts = scriptHashes(web.pane);
 
   const openFile = async (file: string): Promise<OpenedDocument> => {

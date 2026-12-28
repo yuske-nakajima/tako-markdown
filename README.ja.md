@@ -21,7 +21,13 @@ npx @yuske-nakajima/tako plugin add https://github.com/yuske-nakajima/tako-markd
 
 ## zatto から移る
 
-ワークスペースのメニュー（…）の「zatto から取り込む…」が、[zatto](https://github.com/yuske-nakajima/zatto) のワークスペース、お気に入り、振り分け、コメントを写します。zatto のデータは変わりません。もう一度行っても、すでに写したものは飛ばします。
+次のコマンドが、[zatto](https://github.com/yuske-nakajima/zatto) のワークスペース、お気に入り、振り分け、コメントを写します。
+
+```bash
+npx @yuske-nakajima/tako-markdown import-zatto
+```
+
+zatto のデータは変わりません。もう一度行っても、すでに写したものは飛ばします。
 
 ## データと安全
 

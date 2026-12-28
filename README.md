@@ -21,7 +21,13 @@ npx @yuske-nakajima/tako plugin add https://github.com/yuske-nakajima/tako-markd
 
 ## Move from zatto
 
-"Import from zatto…" in the workspace menu (…) copies the workspaces, favorites, routing, and comments of [zatto](https://github.com/yuske-nakajima/zatto). The zatto data stays as it is. If you run it again, anything already copied is skipped.
+This command copies the workspaces, favorites, routing, and comments of [zatto](https://github.com/yuske-nakajima/zatto).
+
+```bash
+npx @yuske-nakajima/tako-markdown import-zatto
+```
+
+The zatto data stays as it is. If you run it again, anything already copied is skipped.
 
 ## Data and safety
 

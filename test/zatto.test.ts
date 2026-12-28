@@ -8,7 +8,7 @@ import { CommentStore } from "../src/comment-store.js";
 import { isUnread } from "../src/comments.js";
 import { WorkspaceStore } from "../src/workspace-store.js";
 import { orderedFavorites } from "../src/workspaces.js";
-import { hasZatto, importZatto } from "../src/zatto.js";
+import { importZatto } from "../src/zatto.js";
 
 const PNG = Buffer.from("89504e470d0a1a0a00", "hex");
 
@@ -241,12 +241,10 @@ describe("importZatto", () => {
       path.join(old, "session.json"),
       JSON.stringify({ entries: [entry("e1", "a.md")] }),
     );
-    expect(await hasZatto(old)).toBe(true);
     expect(await importZatto(lists, comments, old)).toMatchObject({ files: 1 });
   });
 
   it("読めないデータでは、何も写さない", async () => {
-    expect(await hasZatto(at("none"))).toBe(false);
     await expect(
       importZatto(lists, comments, at("none")),
     ).rejects.toMatchObject({ code: "no-zatto" });
