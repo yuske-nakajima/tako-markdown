@@ -290,7 +290,7 @@ const files = new FilesPanel(filesRoot, {
 });
 /** ペインを読み込んだとき、tako の URL に書かれていた場所。 */
 let asked: Partial<Step> = {};
-/** 最初の場所が届いたか。ペインを出し始めたあとに届いたものは使わず、今の場所を書く。 */
+/** 最初の場所が届いたか。待ちきれずにペインを出し始めたあと、利用者が動いていれば、届いた場所へは移らない。 */
 let isLocated = false;
 let isStarted = false;
 const trail = new Trail({
@@ -301,13 +301,23 @@ const trail = new Trail({
 
 const located = listenTakoLocation((location) => {
   if (isLocated) trail.receive(location);
-  else if (isStarted) trail.receive(null);
+  else if (isStarted) trail.receive(trail.isMoved ? null : location);
   else if (location !== null) {
     asked = parseStep(location);
     trail.start(location);
   }
   isLocated = true;
 });
+
+/**
+ * 利用者が開いたことのあるファイルか、一覧にあるファイルか。
+ * ほかのサイトも、場所を書いた tako の URL を開かせられるので、URL のファイルは確かめてから開く。
+ */
+async function isKnown(path: string): Promise<boolean> {
+  if (files.has(path)) return true;
+  const documents = await request<OpenedDocument[]>("/documents");
+  return documents.some((document) => document.path === path);
+}
 
 /** 戻る・進むで来た場所を出す。 */
 async function returnTo(
@@ -340,7 +350,16 @@ async function returnTo(
       await viewer.returnTo(shown, to.at, top).catch(() => {});
     return;
   }
+  latest += 1;
+  const current = latest;
   try {
+    const known = await isKnown(path);
+    if (current !== latest) return;
+    if (!known) {
+      stayOnShown();
+      showNotice(`${messages.unlisted} ${path}`);
+      return;
+    }
     const target = JSON.stringify({ path });
     await display(() => request<Opened>("/open", { target }), {
       byUser: false,
@@ -488,15 +507,14 @@ async function showRecent(): Promise<void> {
   let reason = "";
   const recent = await request<OpenedDocument[]>("/documents");
   const paths = recent.map(({ path }) => path);
-  // ほかのサイトも、場所を書いた tako の URL を開かせられる。利用者が開いたことのないファイルは開かない
-  const isKnown =
-    asked.path !== undefined &&
-    asked.path !== null &&
-    (paths.includes(asked.path) || files.has(asked.path));
-  if (asked.path && !isKnown) reason = `${messages.unlisted} ${asked.path}`;
-  for (const path of new Set(
-    asked.path && isKnown ? [asked.path, ...paths] : paths,
-  )) {
+  if (asked.path) {
+    if (await isKnown(asked.path)) paths.unshift(asked.path);
+    else {
+      reason = `${messages.unlisted} ${asked.path}`;
+      if (latest === attempts) stayOnShown();
+    }
+  }
+  for (const path of new Set(paths)) {
     // 待つ間に、利用者か Claude が別の文書を開いた
     if (latest !== attempts) return;
     attempts += 1;

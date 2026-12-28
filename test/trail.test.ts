@@ -134,3 +134,14 @@ test("場所を書いていない履歴に来たら、今の場所を書く", as
   expect(onReturn).not.toHaveBeenCalled();
   expect(place().path).toBe("/a.md");
 });
+
+test("長すぎる場所は、検索の文字、文書の中の場所の順に落とす", () => {
+  const { trail, place } = setUp();
+  trail.move({ path: "/100% & +1.md", at: "#速さ" });
+  trail.amend({ query: "速".repeat(500) });
+  expect(place()).toMatchObject({ path: "/100% & +1.md", at: "#速さ" });
+  expect(place().query).toBeUndefined();
+  trail.move({ at: `#${"速".repeat(500)}` });
+  expect(place().path).toBe("/100% & +1.md");
+  expect(place().at).toBeUndefined();
+});

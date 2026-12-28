@@ -49,6 +49,19 @@ export function parseStep(location: string): Partial<Step> {
   return step;
 }
 
+/** tako が URL に書く、画面の場所の長さの上限。超えると捨てられる。 */
+const LOCATION_LIMIT = 4096;
+
+function format(values: [string, string][]): string {
+  return values
+    .map(([name, value]) => {
+      // tako が URL に書くときにもう一度変えるので、区切りになる文字だけを変えて短く保つ
+      const escaped = value.replace(/[%&+]/g, encodeURIComponent);
+      return `${name}=${escaped}`;
+    })
+    .join("&");
+}
+
 const newKey = (): string => crypto.randomUUID().slice(0, 8);
 
 /**
@@ -62,6 +75,7 @@ export class Trail {
   readonly #tops = new Map<string, number>();
   /** 戻る・進むで移っている途中のもの。画面の位置は、まだ移った先のものではない。 */
   #returning: symbol | null = null;
+  #isMoved = false;
   readonly #host: TrailHost;
 
   constructor(host: TrailHost) {
@@ -100,6 +114,11 @@ export class Trail {
       });
   }
 
+  /** 利用者が場所を移ったか。 */
+  get isMoved(): boolean {
+    return this.#isMoved;
+  }
+
   get step(): Step {
     return this.#step;
   }
@@ -114,6 +133,7 @@ export class Trail {
 
   /** 移った先を履歴に積む。同じ場所なら積まない。 */
   move(change: Partial<Step>): void {
+    this.#isMoved = true;
     const next = { ...this.#step, ...change };
     const isSame = (["path", "at", "view", "files"] as const).every(
       (name) => next[name] === this.#step[name],
@@ -142,14 +162,22 @@ export class Trail {
 
   #location(): string {
     const { path, at, view, files, query } = this.#step;
-    const parameters = new URLSearchParams();
-    if (path !== null) parameters.set("path", path);
-    if (at) parameters.set("at", at);
-    parameters.set("view", view);
-    parameters.set("files", files ? "open" : "closed");
-    if (query) parameters.set("q", query);
-    parameters.set("k", this.#key);
-    return parameters.toString();
+    const values: [string, string][] = [
+      ["view", view],
+      ["files", files ? "open" : "closed"],
+      ["k", this.#key],
+    ];
+    if (path !== null) values.unshift(["path", path]);
+    // 長すぎるときに落とすものを後ろに置く
+    for (const [name, value] of [
+      ["at", at],
+      ["q", query],
+    ] as const) {
+      const next: [string, string][] = [...values, [name, value]];
+      if (value && encodeURIComponent(format(next)).length <= LOCATION_LIMIT)
+        values.push([name, value]);
+    }
+    return format(values);
   }
 
   #write(replace: boolean): void {
