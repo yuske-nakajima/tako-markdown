@@ -21,6 +21,8 @@ export function reasonOf(error: unknown): string {
   switch ((error as { code?: string }).code) {
     case "not-found":
       return messages.notFound;
+    case "unlisted":
+      return `${messages.unlisted} ${(error as Error).message}`;
     case "unsupported":
       return messages.unsupported;
     case "too-large":

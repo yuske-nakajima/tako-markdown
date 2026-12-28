@@ -288,10 +288,9 @@ const files = new FilesPanel(filesRoot, {
   },
   onQuery: (query) => trail.amend({ query }),
 });
-/** ペインを読み込んだとき、tako の URL に書かれていた場所。 */
+/** ペインを出し始めるときの場所。出し終える前に戻る・進むで移ったら、移った先にする。 */
 let asked: Partial<Step> = {};
-/** 最初の場所が届いたか。待ちきれずにペインを出し始めたあと、利用者が動いていれば、届いた場所へは移らない。 */
-let isLocated = false;
+/** 待ちきれずにペインを出し始めたか。そのあと利用者が動いていれば、最初の場所が届いても移らない。 */
 let isStarted = false;
 const trail = new Trail({
   write: setTakoLocation,
@@ -299,24 +298,20 @@ const trail = new Trail({
   onReturn: returnTo,
 });
 
-const located = listenTakoLocation((location) => {
-  if (isLocated) trail.receive(location);
-  else if (isStarted) trail.receive(trail.isMoved ? null : location);
-  else if (location !== null) {
-    asked = parseStep(location);
-    trail.start(location);
-  }
-  isLocated = true;
+const located = listenTakoLocation((location, returned) => {
+  const next = !returned && trail.isMoved ? null : location;
+  if (next !== null) asked = parseStep(next);
+  if (returned || isStarted) trail.receive(next);
+  else if (next !== null) trail.start(next);
 });
 
 /**
- * 利用者が開いたことのあるファイルか、一覧にあるファイルか。
- * ほかのサイトも、場所を書いた tako の URL を開かせられるので、URL のファイルは確かめてから開く。
+ * URL にあったファイルを開く。ほかのサイトも、場所を書いた tako の URL を開かせられるので、
+ * 一覧にも開いた文書にもないファイルは、サーバーに断らせる。
  */
-async function isKnown(path: string): Promise<boolean> {
-  if (files.has(path)) return true;
-  const documents = await request<OpenedDocument[]>("/documents");
-  return documents.some((document) => document.path === path);
+function openKnown(path: string): Promise<Opened> {
+  const target = JSON.stringify({ path });
+  return request<Opened>("/open", { target, known: true });
 }
 
 /** 戻る・進むで来た場所を出す。 */
@@ -350,22 +345,8 @@ async function returnTo(
       await viewer.returnTo(shown, to.at, top).catch(() => {});
     return;
   }
-  latest += 1;
-  const current = latest;
   try {
-    const known = await isKnown(path);
-    if (current !== latest) return;
-    if (!known) {
-      stayOnShown();
-      showNotice(`${messages.unlisted} ${path}`);
-      return;
-    }
-    const target = JSON.stringify({ path });
-    await display(() => request<Opened>("/open", { target }), {
-      byUser: false,
-      top,
-      at: to.at,
-    });
+    await display(() => openKnown(path), { byUser: false, top, at: to.at });
   } catch (error) {
     // code がないのは、つながらないときなど。あとで開けるので、場所を残す
     const { code } = error as { code?: string };
@@ -507,20 +488,13 @@ async function showRecent(): Promise<void> {
   let reason = "";
   const recent = await request<OpenedDocument[]>("/documents");
   const paths = recent.map(({ path }) => path);
-  if (asked.path) {
-    if (await isKnown(asked.path)) paths.unshift(asked.path);
-    else {
-      reason = `${messages.unlisted} ${asked.path}`;
-      if (latest === attempts) stayOnShown();
-    }
-  }
+  if (asked.path) paths.unshift(asked.path);
   for (const path of new Set(paths)) {
     // 待つ間に、利用者か Claude が別の文書を開いた
     if (latest !== attempts) return;
     attempts += 1;
     try {
-      const target = JSON.stringify({ path });
-      await display(() => request<Opened>("/open", { target }), {
+      await display(() => openKnown(path), {
         byUser: false,
         at: (path === asked.path && asked.at) || null,
       });
@@ -528,6 +502,8 @@ async function showRecent(): Promise<void> {
       return;
     } catch (error) {
       reason ||= reasonOf(error);
+      const { code } = error as { code?: string };
+      if (code === "unlisted" && latest === attempts) stayOnShown();
     }
   }
   showNotice(reason);

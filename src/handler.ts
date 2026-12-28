@@ -269,7 +269,18 @@ export function createHandler({
     place,
   });
 
-  const openTarget = async (value: unknown) => {
+  /** 開いた文書か、どれかの一覧にあるファイルか。 */
+  const isKnown = async (file: string) => {
+    if (documents.list().some((document) => document.path === file))
+      return true;
+    if ((await opened.read()).includes(file)) return true;
+    const data = await workspaces.read();
+    return data.workspaces.some(({ entries }) =>
+      entries.some((entry) => entry.path === file),
+    );
+  };
+
+  const openTarget = async (value: unknown, known: boolean) => {
     if (typeof value !== "string")
       throw new RequestError(400, "invalid", "target を指定してください");
     let target: ReturnType<typeof parseTarget>;
@@ -278,6 +289,8 @@ export function createHandler({
     } catch (error) {
       throw new RequestError(400, "invalid", (error as Error).message);
     }
+    if (known && !(await isKnown(target.path)))
+      throw new RequestError(403, "unlisted", target.path);
     const document = await openFile(target.path);
     const place: Place = {};
     if (target.line) place.line = target.line;
@@ -597,7 +610,11 @@ export function createHandler({
             : MAX_BODY_BYTES,
       );
       if (url.pathname === "/open")
-        return sendJson(response, 200, await openTarget(body.target));
+        return sendJson(
+          response,
+          200,
+          await openTarget(body.target, body.known === true),
+        );
       if (url.pathname === "/open-link")
         return sendJson(response, 200, await openLink(body.from, body.href));
       if (url.pathname === "/layout") {

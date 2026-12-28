@@ -204,6 +204,21 @@ describe("文書を開く", () => {
     expect(list.map(({ name }) => name)).toEqual(["plan.md", "page.html"]);
   });
 
+  it("known を付けると、開いた文書とどれかの一覧にあるファイルだけを開く", async () => {
+    const store = new WorkspaceStore(path.join(root, "data"));
+    const file = (name: string) => path.join(root, "docs", name);
+    const known = async (name: string) =>
+      (await post("/open", { target: file(name), known: true })).status;
+    expect(await known("plan.md")).toBe(403);
+    await open("docs/plan.md");
+    expect(await known("plan.md")).toBe(200);
+    const other = await store.create("Other");
+    await store.add([file("page.html")], { workspace: other.id, limit: null });
+    expect((await store.read()).active).not.toBe(other.id);
+    expect(await known("page.html")).toBe(200);
+    expect(await known("other file.md")).toBe(403);
+  });
+
   it("開けないものを、理由の符号で断る", async () => {
     await writeFile(
       path.join(root, "docs/big.md"),

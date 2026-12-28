@@ -141,11 +141,6 @@ export class FilesPanel {
     this.#draw();
   }
 
-  /** 出しているワークスペースにあるファイルか。 */
-  has(path: string): boolean {
-    return this.#data?.entries.some((entry) => entry.path === path) ?? false;
-  }
-
   get isEmpty(): boolean {
     return !this.#data?.entries.length;
   }
