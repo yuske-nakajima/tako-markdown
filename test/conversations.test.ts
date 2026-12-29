@@ -124,21 +124,50 @@ describe("Conversations", () => {
     expect(await texts()).toEqual([`Read ${KEY} denied`]);
   });
 
-  it("起動し直しても残り、終わりの届かなかったツールは中断にする", async () => {
+  describe("サーバーを起動し直したとき", () => {
+    const tool = { kind: "tool", toolUseId: "u1", name: "Bash" } as const;
+    const waiting = [
+      event(1, started),
+      event(2, { ...tool, event: "started" }),
+      event(3, { ...tool, event: "waiting" }),
+    ];
+    beforeEach(async () => {
+      await conversations.link(KEY, "s1");
+      for (const item of waiting) await conversations.receive(item);
+      backlog = [...waiting];
+      conversations = new Conversations(root, readEvents);
+    });
+
+    it("同じ tako が動いていれば、許可待ちのまま続ける", async () => {
+      expect((await conversations.view(KEY)).state).toBe("waiting");
+      expect(await texts()).toEqual(["Bash  waiting"]);
+      expect(readEvents).toHaveBeenCalledTimes(1);
+    });
+
+    it("止まっていた間のことを読む", async () => {
+      backlog.push(
+        event(4, { ...tool, event: "ended", result: "success" }),
+        event(5, ended),
+      );
+      expect((await conversations.view(KEY)).state).toBe("idle");
+      expect(await texts()).toEqual(["Bash  success"]);
+    });
+
+    it("tako も止まっていたら、中断にする", async () => {
+      readEvents.mockResolvedValueOnce({ events: [], missed: true });
+      expect((await conversations.view(KEY)).state).toBe("idle");
+      expect(await texts()).toEqual(["Bash  stopped"]);
+    });
+  });
+
+  it("会話を始めたことのないフォルダーかどうかを返す", async () => {
+    const isNew = async (key: string) =>
+      (await conversations.address(key, "a")).isNewFolder;
+    expect(await isNew(KEY)).toBe(true);
     await conversations.link(KEY, "s1");
-    await conversations.receive(
-      event(1, {
-        kind: "tool",
-        event: "started",
-        toolUseId: "u1",
-        name: "Bash",
-      }),
-    );
-    conversations = new Conversations(root, readEvents);
-    expect(await texts()).toEqual(["Bash  stopped"]);
-    expect((await conversations.view(KEY)).state).toBe("idle");
-    await conversations.receive(event(2, says("b")));
-    expect(await texts()).toEqual(["Bash  stopped", "<p>b</p>"]);
+    expect(await isNew(KEY)).toBe(false);
+    expect(await isNew("/work/other.md")).toBe(false);
+    expect(await isNew("/elsewhere/a.md")).toBe(true);
   });
 
   it("文書の会話でないセッションの中身は残さない", async () => {

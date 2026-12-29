@@ -5,7 +5,12 @@ import type {
   PluginEventBacklog,
 } from "@yuske-nakajima/tako-plugin-kit";
 import { readMessage } from "./agent.js";
-import type { ChatEntry, ChatView, DocumentConversation } from "./chat.js";
+import type {
+  ChatEntry,
+  ChatView,
+  DocumentConversation,
+  OutgoingMessage,
+} from "./chat.js";
 import { readTitle } from "./document-text.js";
 import { renderReply } from "./reply.js";
 import { SharedFile } from "./shared-file.js";
@@ -22,12 +27,16 @@ type Origin = Pick<PluginEvent, "takoUrl" | "takoInstanceId" | "sessionId">;
 interface IndexData {
   version: 1;
   conversations: Array<{ path: string; session: string }>;
+  /** 会話を始めたことのあるフォルダー。 */
+  folders: string[];
 }
 
 interface LogData {
   version: 1;
   /** 最後に受け取ったイベント。 */
-  cursor: { instance: string; seq: number } | null;
+  cursor: { instance: string; url: string; seq: number } | null;
+  /** cursor の時点で、返事の途中か。 */
+  isWorking: boolean;
   entries: ChatEntry[];
 }
 
@@ -41,7 +50,9 @@ function isIndexData(value: unknown): value is IndexData {
         typeof item?.path === "string" &&
         typeof item.session === "string" &&
         isSessionId(item.session),
-    )
+    ) &&
+    Array.isArray(data.folders) &&
+    data.folders.every((folder) => typeof folder === "string")
   );
 }
 
@@ -49,7 +60,10 @@ function isLogData(value: unknown): value is LogData {
   const data = value as Partial<LogData> | null;
   return (
     data?.version === 1 &&
-    (data.cursor === null || typeof data.cursor?.seq === "number") &&
+    (data.cursor === null ||
+      (typeof data.cursor?.seq === "number" &&
+        typeof data.cursor.url === "string")) &&
+    typeof data.isWorking === "boolean" &&
     Array.isArray(data.entries) &&
     data.entries.every((entry) => typeof entry?.kind === "string")
   );
@@ -110,8 +124,10 @@ export class Conversations {
   /** 文書の場所から、セッションを引く。 */
   #sessions: Promise<Map<string, string>> | null = null;
   readonly #origins = new Map<string, Origin>();
-  /** 返事の途中のセッション。サーバーが止まっている間の終わりは届かないので、ファイルには残さない。 */
+  /** 返事の途中のセッション。 */
   readonly #working = new Set<string>();
+  /** このサーバーが止まっていた間のことを、読み直したセッション。 */
+  readonly #resumed = new Set<string>();
   readonly #listeners = new Set<() => void>();
   #queue: Promise<unknown> = Promise.resolve();
 
@@ -123,7 +139,7 @@ export class Conversations {
     this.#readEvents = readEvents;
     this.#index = new SharedFile<IndexData>(
       path.join(directory, "conversations.json"),
-      () => ({ version: 1, conversations: [] }),
+      () => ({ version: 1, conversations: [], folders: [] }),
       isIndexData,
     );
   }
@@ -133,17 +149,32 @@ export class Conversations {
     return () => this.#listeners.delete(listener);
   }
 
+  /** 文書の会話に送る文に、送り先を添える。 */
+  async address(key: string, message: string): Promise<OutgoingMessage> {
+    const conversation = await conversationOf(key);
+    const { conversations, folders } = await this.#index.read();
+    return {
+      message,
+      conversation,
+      isNewFolder:
+        !folders.includes(conversation.cwd) &&
+        !conversations.some((item) => item.path === key),
+    };
+  }
+
   /** 文書の会話のセッションを覚え、始まってから今までのイベントを読む。 */
   link(key: string, session: string): Promise<void> {
     return this.#enqueue(async () => {
       const sessions = await this.#load();
       const previous = sessions.get(key);
       if (previous === session) return;
+      const { cwd } = await conversationOf(key);
       await this.#index.update((data) => {
         data.conversations = [
           ...data.conversations.filter((item) => item.path !== key),
           { path: key, session },
         ];
+        if (!data.folders.includes(cwd)) data.folders.push(cwd);
       });
       sessions.set(key, session);
       if (previous && ![...sessions.values()].includes(previous)) {
@@ -172,6 +203,7 @@ export class Conversations {
         this.#remember({ sessionId, takoInstanceId, takoUrl });
         return;
       }
+      await this.#resume(sessionId);
       const { cursor } = await this.#log(sessionId).read();
       const last = cursor?.instance === takoInstanceId ? cursor.seq : 0;
       if (seq <= last) return;
@@ -188,6 +220,8 @@ export class Conversations {
   async view(key: string): Promise<ChatView> {
     const session = (await this.#load()).get(key) ?? null;
     if (session === null) return { session, state: "idle", entries: [] };
+    if (!this.#resumed.has(session))
+      await this.#enqueue(() => this.#resume(session));
     const { entries } = await this.#log(session).read();
     const isWorking = this.#working.has(session);
     const isWaiting = entries.some(
@@ -210,6 +244,25 @@ export class Conversations {
           : entry;
       }),
     };
+  }
+
+  /** 起動し直したあとに 1 度だけ、同じ tako から続きを読む。tako も起動し直していたら、返事は止まっている。 */
+  async #resume(session: string): Promise<void> {
+    if (this.#resumed.has(session)) return;
+    this.#resumed.add(session);
+    const { cursor, isWorking } = await this.#log(session).read();
+    if (!cursor) return;
+    const backlog = await this.#readEvents(
+      {
+        sessionId: session,
+        takoInstanceId: cursor.instance,
+        takoUrl: cursor.url,
+      },
+      cursor.seq,
+    ).catch(() => null);
+    if (!backlog || (backlog.missed && backlog.events.length === 0)) return;
+    if (isWorking) this.#working.add(session);
+    await this.#save(session, backlog.events);
   }
 
   /** 届いた順に 1 つずつ行う。 */
@@ -252,7 +305,7 @@ export class Conversations {
     if (!log) {
       log = new SharedFile<LogData>(
         this.#logFile(session),
-        () => ({ version: 1, cursor: null, entries: [] }),
+        () => ({ version: 1, cursor: null, isWorking: false, entries: [] }),
         isLogData,
       );
       this.#logs.set(session, log);
@@ -265,8 +318,13 @@ export class Conversations {
     await this.#log(session).update((data) => {
       for (const event of events) {
         this.#apply(data.entries, event);
-        data.cursor = { instance: event.takoInstanceId, seq: event.seq };
+        data.cursor = {
+          instance: event.takoInstanceId,
+          url: event.takoUrl,
+          seq: event.seq,
+        };
       }
+      data.isWorking = this.#working.has(session);
       data.entries = data.entries.slice(-MAX_ENTRIES);
     });
   }

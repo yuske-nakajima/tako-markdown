@@ -1,4 +1,5 @@
 import type { Anchor } from "../../anchor.js";
+import type { OutgoingMessage } from "../../chat.js";
 import type {
   CommentedFile,
   CommentsView,
@@ -10,7 +11,7 @@ import type { OpenedDocument } from "../../messages.js";
 import { copyText } from "../copy.js";
 import { messages } from "../language.js";
 import { hasSize } from "../visible.js";
-import { ChatPanel, type OutgoingMessage } from "./chat.js";
+import { ChatPanel } from "./chat.js";
 import { type Composer, createComposer } from "./composer.js";
 import { button, element } from "./dom.js";
 import { menuButton } from "./menu.js";
@@ -103,7 +104,7 @@ export class CommentsPanel {
   /** 見出しと入力欄の間の、スクロールする部分。 */
   readonly #body = element("div", { className: "body" });
   readonly #chat: ChatPanel;
-  #reviewDialog: ReviewDialog | null = null;
+  #reviewDialog: (ReviewDialog & { document: string }) | null = null;
   readonly #seen: IntersectionObserver;
 
   constructor(
@@ -213,7 +214,8 @@ export class CommentsPanel {
     this.#draw();
     this.#sendThreads();
     this.#host.onFiles(view.files);
-    this.#reviewDialog?.update(view.review && clientName(view.review));
+    if (this.#reviewDialog?.document === id)
+      this.#reviewDialog.update(view.review && clientName(view.review));
   }
 
   setPlaced(ids: string[]): void {
@@ -250,8 +252,9 @@ export class CommentsPanel {
   }
 
   openThread(id: string): void {
-    this.setOpen(true);
+    // 解決済みのスレッドは、選んでいるときだけ描かれる
     this.#setActive(id);
+    this.setOpen(true);
     this.#cards
       .get(id)
       ?.root.scrollIntoView({ block: "nearest", behavior: "instant" });
@@ -336,7 +339,7 @@ export class CommentsPanel {
     const current = this.#host.document();
     if (!current) return;
     const { review } = this.#view;
-    this.#reviewDialog = openReviewDialog({
+    const dialog = openReviewDialog({
       connected: review && clientName(review),
       copy: async (client) => {
         try {
@@ -354,6 +357,7 @@ export class CommentsPanel {
         this.#reviewDialog = null;
       },
     });
+    this.#reviewDialog = { ...dialog, document: current.id };
   }
 
   #setActive(id: string | null): void {

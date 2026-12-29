@@ -721,7 +721,8 @@ describe("文書の会話", () => {
       document: body.document.id,
       text: " なぜ？ ",
     });
-    const { message, conversation } = await response.json();
+    const { message, conversation, isNewFolder } = await response.json();
+    expect(isNewFolder).toBe(true);
     expect(message).toMatch(/plan\.md in the Markdown pane\..*\n\nなぜ？$/);
     expect(conversation).toEqual({
       key: path.join(root, "docs/plan.md"),

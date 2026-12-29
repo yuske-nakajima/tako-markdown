@@ -190,4 +190,17 @@ describe("選んだ範囲の場所", () => {
       headings: ["A", "D"],
     });
   });
+
+  it("段落とコードの中では、選んだ行を返す", () => {
+    const { html } = renderMarkdown(
+      "a1\na2  \na3\n\n```js\nc1\nc2\nc3\n```\n\n    d1\n    d2\n\n- e1\n  e2\n",
+    );
+    document.body.innerHTML = `<article data-lines="15">${html}</article>`;
+    const linesOf = (quote: string) => placeAt({ quote: [quote] })?.lines;
+    expect(linesOf("a2")).toEqual({ start: 2, end: 2 });
+    expect(linesOf("a3")).toEqual({ start: 3, end: 3 });
+    expect(linesOf("c2 c3")).toEqual({ start: 7, end: 8 });
+    expect(linesOf("d2")).toEqual({ start: 12, end: 12 });
+    expect(linesOf("e2")).toEqual({ start: 15, end: 15 });
+  });
 });

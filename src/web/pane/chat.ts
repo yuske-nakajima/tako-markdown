@@ -3,26 +3,17 @@ import {
   sendTakoConversation,
   sendTakoMessage,
 } from "@yuske-nakajima/tako-plugin-kit";
-import type {
-  ChatEntryView,
-  ChatView,
-  DocumentConversation,
-} from "../../chat.js";
+import type { ChatEntryView, ChatView, OutgoingMessage } from "../../chat.js";
 import type { OpenedDocument } from "../../messages.js";
 import { messages } from "../language.js";
 import { createComposer } from "./composer.js";
+import { ask } from "./dialog.js";
 import { button, element } from "./dom.js";
 import { request } from "./request.js";
 
 const EMPTY: ChatView = { session: null, state: "idle", entries: [] };
 /** 末尾を見ているとみなす、残りの長さ。 */
 const NEAR_END = 40;
-
-/** 会話に送る文と、送り先の文書の会話。 */
-export interface OutgoingMessage {
-  message: string;
-  conversation: DocumentConversation;
-}
 
 export interface ChatHost {
   notice(text: string): void;
@@ -47,6 +38,8 @@ export class ChatPanel {
   #view = EMPTY;
   #latest = 0;
   #sending = 0;
+  /** 最後に送れなかった理由。 */
+  #reason = "";
   /** 最後に描いた中身。同じなら描き直さない。 */
   #drawn = "";
 
@@ -107,20 +100,32 @@ export class ChatPanel {
    * 選んでいる送り先に送る。利用者の操作の直後しか送れない。
    * @returns 送れたか。送れなかったときは、理由を知らせてある
    */
-  async send({ message, conversation }: OutgoingMessage): Promise<boolean> {
+  async send({
+    message,
+    conversation,
+    isNewFolder,
+  }: OutgoingMessage): Promise<boolean> {
     if (this.#destination.value === "opened") {
       const sent = await sendTakoMessage(message);
-      this.#host.notice(sent ? messages.sentToOpened : messages.notSent);
-      return sent;
+      if (!sent) return this.#refuse(messages.notSent);
+      this.#host.notice(messages.sentToOpened);
+      return true;
     }
+    // コメントしただけで、開いた文書のフォルダーの設定が読まれないようにする
+    if (
+      isNewFolder &&
+      (await ask(
+        messages.startChat,
+        [conversation.cwd, messages.startChatHint],
+        [{ value: "start", label: messages.start, kind: "primary" }],
+      )) === null
+    )
+      return this.#refuse(messages.notStarted);
     this.#sending += 1;
     this.#draw();
     try {
       const session = await sendTakoConversation(message, conversation);
-      if (session === null) {
-        this.#host.notice(messages.notSentToDocument);
-        return false;
-      }
+      if (session === null) return this.#refuse(messages.notSentToDocument);
       // 会話には届いているので、覚えられなくても送れたものとして扱う
       await request("/chat/link", { key: conversation.key, session }).catch(
         (error) => this.#host.fail(error),
@@ -143,15 +148,15 @@ export class ChatPanel {
     });
     if (!(await this.send(outgoing)))
       // 書いたものを欄に残す。理由は send が知らせている
-      throw Object.assign(new Error(this.#notSent()), { code: "comment" });
+      throw Object.assign(new Error(this.#reason), { code: "comment" });
     this.#scrollToEnd();
     void this.refresh().catch(() => {});
   }
 
-  #notSent(): string {
-    return this.#destination.value === "opened"
-      ? messages.notSent
-      : messages.notSentToDocument;
+  #refuse(reason: string): false {
+    this.#reason = reason;
+    this.#host.notice(reason);
+    return false;
   }
 
   #scrollToEnd(): void {

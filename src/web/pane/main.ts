@@ -5,7 +5,7 @@ import {
 } from "@yuske-nakajima/tako-plugin-kit";
 import type { OpenedDocument, PaneLayout } from "../../messages.js";
 import type { Place } from "../../place.js";
-import { quotation } from "../../quote.js";
+import { quotation, SELECTED_LIMITS } from "../../quote.js";
 import { copyText } from "../copy.js";
 import { isFindKey } from "../find-key.js";
 import { messages } from "../language.js";
@@ -257,7 +257,9 @@ const viewer = new Viewer(find<HTMLElement>("#viewer"), {
           messages.heading,
         ),
       )
-        ? messages.quoteCopied
+        ? selected.text.length < SELECTED_LIMITS.text
+          ? messages.quoteCopied
+          : messages.quoteCut
         : messages.copyFailed,
     ),
   onOpenThread: (id) => comments.openThread(id),

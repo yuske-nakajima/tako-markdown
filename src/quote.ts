@@ -7,7 +7,14 @@ export interface Selected {
   headings: string[];
 }
 
-export const SELECTED_LIMITS = { text: 10_000, heading: 200 } as const;
+export const SELECTED_LIMITS = { text: 50_000, heading: 200 } as const;
+
+/** 長すぎる文章を切り、切ったことがわかる印を付ける。 */
+export function cutText(text: string): string {
+  return text.length > SELECTED_LIMITS.text
+    ? `${text.slice(0, SELECTED_LIMITS.text - 1)}…`
+    : text;
+}
 
 /** 文書の枠から届いたものは信頼できないので、形と長さを確かめる。 */
 export function isSelected(value: unknown): value is Selected {

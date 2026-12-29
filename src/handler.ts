@@ -17,11 +17,7 @@ import {
   type Thread,
   type Upload,
 } from "./comments.js";
-import {
-  type Conversations,
-  conversationOf,
-  isSessionId,
-} from "./conversations.js";
+import { type Conversations, isSessionId } from "./conversations.js";
 import { documentKey } from "./document-text.js";
 import { DocumentError, type Documents, documentKind } from "./documents.js";
 import { declaredEncoding } from "./encoding.js";
@@ -419,8 +415,7 @@ export function createHandler({
       (review) => review.path === thread.path,
     ),
     comment: thread.comments.at(-1)?.id ?? "",
-    message: commentMessage(thread),
-    conversation: await conversationOf(thread.path),
+    ...(await conversations.address(thread.path, commentMessage(thread))),
   });
 
   /** 画面からのコメントの操作。@returns 知らない操作なら undefined */
@@ -507,14 +502,14 @@ export function createHandler({
       if (text.length > COMMENT_LIMITS.body || (!text && images.length === 0))
         throw new RequestError(400, "invalid", "文を読めません");
       const saved = await comments.saveImages(images);
-      return {
-        message: chatMessage(
+      return conversations.address(
+        key,
+        chatMessage(
           key,
           text,
           saved.map((image) => image.path),
         ),
-        conversation: await conversationOf(key),
-      };
+      );
     }
     if (action === "link") {
       const { key, session } = body;

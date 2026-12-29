@@ -279,9 +279,26 @@ export function placeOfRange(
   const lined = document.querySelector("article[data-lines]")
     ? linedParts(document)
     : [];
-  const lineOf = ({ node, offset }: TextIndex["at"][number]) =>
-    lined.findLast((part) => rangeOf(part).comparePoint(node, offset) === 0)
-      ?.line;
+  const lineOf = ({ node, offset }: TextIndex["at"][number]) => {
+    const part = lined.findLast(
+      (item) => rangeOf(item).comparePoint(node, offset) === 0,
+    );
+    // 表の行や図の中の改行は、元の文の改行ではない
+    if (
+      !part ||
+      !("element" in part) ||
+      !part.element.matches("p, li, h1, h2, h3, h4, h5, h6, pre:not(.diagram)")
+    )
+      return part?.line;
+    const before = rangeAround(part.element);
+    before.setEnd(node, offset);
+    return (
+      part.line +
+      (part.element.matches("[data-fenced]") ? 1 : 0) +
+      before.toString().split("\n").length -
+      1
+    );
+  };
   const start = lineOf(first);
   const end = lineOf(last);
   const above: Array<{ level: number; text: string }> = [];

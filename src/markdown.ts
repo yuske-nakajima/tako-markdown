@@ -51,13 +51,19 @@ export function renderMarkdown(source: string): {
     if (token.lang?.trim().toLowerCase() !== "mermaid") {
       const tokens = codeTokens(token.text, token.lang);
       const html = code.call(this, token);
-      return tokens
+      const marked = tokens
         ? html.replace("<code", `<code data-tokens="${tokens}"`)
         : html;
+      // 字下げのコードには、囲みの行がない
+      return token.codeBlockStyle === "indented"
+        ? marked
+        : marked.replace("<pre", "<pre data-fenced");
     }
     hasDiagram = true;
     return `<pre class="diagram">${escapeHtml(token.text)}</pre>\n`;
   };
+  // ブロックの中の行を、改行の数で数えられるようにする
+  renderer.br = () => "<br>\n";
   let tasks = 0;
   renderer.checkbox = ({ checked }) => {
     const index = tasks;

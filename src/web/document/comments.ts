@@ -1,6 +1,6 @@
 import type { Anchor } from "../../anchor.js";
 import type { FromDocument } from "../../messages.js";
-import { SELECTED_LIMITS } from "../../quote.js";
+import { cutText } from "../../quote.js";
 import { anchorOfRange, locateAnchors, placeOfRange } from "./locate.js";
 import { createSelectionCard, type SelectionLabels } from "./selection-card.js";
 
@@ -59,10 +59,7 @@ export function setUpComments(
     finish((range) => {
       const place = placeOfRange(document, range);
       // range の文字には、段落の間の改行が入らない
-      const text = (document.getSelection()?.toString() ?? "").slice(
-        0,
-        SELECTED_LIMITS.text,
-      );
+      const text = cutText(document.getSelection()?.toString() ?? "");
       if (place)
         send({ type: "tako-markdown:quote", selected: { ...place, text } });
     }),

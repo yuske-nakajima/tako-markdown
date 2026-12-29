@@ -28,6 +28,7 @@ const JAPANESE = {
   quote: "引用をコピー",
   quoteHint: "場所と文章を、好きな会話に貼る",
   quoteCopied: "引用をコピーしました。話したい会話に貼ってください。",
+  quoteCut: "長いので、途中までコピーしました。続きは分けて選んでください。",
   selection: "選んだ文章への操作",
   lines: (start: number, end: number) =>
     end > start ? `${start}〜${end} 行` : `${start} 行`,
@@ -45,11 +46,17 @@ const JAPANESE = {
     "文書の会話に送れませんでした。tako を最新の版にしてから、送り直してください。",
   openChat: "会話を開く",
   openThread: "コメントを見る",
-  waitingPermission: "許可を待っています。会話を開いて答えてください",
+  waitingPermission:
+    "許可の確認が出ました。答えたあとは、実行が終わるまでお待ちください",
+  startChat: "このフォルダーで会話を始めますか？",
+  startChatHint:
+    "このフォルダーの Claude の設定（フックなど）が使われます。信頼できるフォルダーだけで始めてください。",
+  start: "始める",
+  notStarted: "会話を始めなかったので、送っていません。",
   imageCount: (count: number) => `画像 ${count} 枚`,
   toolStates: {
     running: "実行中",
-    waiting: "許可待ち",
+    waiting: "許可の確認",
     success: "完了",
     error: "失敗",
     denied: "拒否",
@@ -215,6 +222,8 @@ const ENGLISH: typeof JAPANESE = {
   quote: "Copy as a quote",
   quoteHint: "Paste it into any conversation",
   quoteCopied: "Copied the quote. Paste it into the conversation you want.",
+  quoteCut:
+    "The text was too long, so only the first part was copied. Select the rest separately.",
   selection: "Actions for the selected text",
   lines: (start, end) =>
     end > start ? `Lines ${start}–${end}` : `Line ${start}`,
@@ -233,11 +242,16 @@ const ENGLISH: typeof JAPANESE = {
   openChat: "Open the conversation",
   openThread: "Show the comment",
   waitingPermission:
-    "Waiting for your permission. Open the conversation to answer",
+    "Claude asked for permission. After you answer, wait for the tool to finish",
+  startChat: "Start a conversation in this folder?",
+  startChatHint:
+    "Claude uses the settings in this folder, including hooks. Start only in folders you trust.",
+  start: "Start",
+  notStarted: "The conversation was not started, so nothing was sent.",
   imageCount: (count) => `${count} ${count === 1 ? "image" : "images"}`,
   toolStates: {
     running: "Running",
-    waiting: "Needs permission",
+    waiting: "Permission asked",
     success: "Done",
     error: "Failed",
     denied: "Denied",

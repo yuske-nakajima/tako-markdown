@@ -43,5 +43,13 @@ export interface DocumentConversation {
   title: string;
 }
 
+/** 会話に送る文と、送り先の文書の会話。 */
+export interface OutgoingMessage {
+  message: string;
+  conversation: DocumentConversation;
+  /** 会話を始めたことのないフォルダーで、会話を始めることになるか。 */
+  isNewFolder: boolean;
+}
+
 /** レビューを頼む相手。 */
 export type ReviewClient = "claude" | "codex";
