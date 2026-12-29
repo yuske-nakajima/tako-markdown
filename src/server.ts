@@ -3,7 +3,7 @@ import path from "node:path";
 import { createPluginRuntime } from "@yuske-nakajima/tako-plugin-kit/runtime";
 import { CommentStore } from "./comment-store.js";
 import { Conversations } from "./conversations.js";
-import { dataDirectory } from "./data-directory.js";
+import { dataDirectory, isTakoRunning } from "./data-directory.js";
 import { Documents } from "./documents.js";
 import { createHandler } from "./handler.js";
 import { LayoutFile } from "./layout.js";
@@ -25,7 +25,11 @@ export async function startServer(): Promise<void> {
     (document) =>
       void workspaces.refreshTitle(document.path).catch(console.error),
   );
-  const conversations = new Conversations(data, runtime.readEvents);
+  const conversations = new Conversations(
+    data,
+    runtime.readEvents,
+    isTakoRunning,
+  );
   const handle = createHandler({
     documents,
     web: await readWebFiles(),

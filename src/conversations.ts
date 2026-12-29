@@ -119,6 +119,7 @@ export class Conversations {
     origin: Origin,
     after: number,
   ) => Promise<PluginEventBacklog>;
+  readonly #isRunning: (origin: Origin) => Promise<boolean>;
   readonly #index: SharedFile<IndexData>;
   readonly #logs = new Map<string, SharedFile<LogData>>();
   /** 文書の場所から、セッションを引く。 */
@@ -131,12 +132,15 @@ export class Conversations {
   readonly #listeners = new Set<() => void>();
   #queue: Promise<unknown> = Promise.resolve();
 
+  /** @param isRunning 覚えていた tako がいまも動いているか。readEvents はトークンを送るので、先に確かめる */
   constructor(
     directory: string,
     readEvents: (origin: Origin, after: number) => Promise<PluginEventBacklog>,
+    isRunning: (origin: Origin) => Promise<boolean>,
   ) {
     this.#directory = path.join(directory, "conversations");
     this.#readEvents = readEvents;
+    this.#isRunning = isRunning;
     this.#index = new SharedFile<IndexData>(
       path.join(directory, "conversations.json"),
       () => ({ version: 1, conversations: [], folders: [] }),
@@ -256,23 +260,26 @@ export class Conversations {
   async #resume(session: string): Promise<void> {
     if (this.#resumed.has(session)) return;
     const { cursor, isWorking } = await this.#log(session).read();
-    if (!cursor) {
+    const origin = cursor && {
+      sessionId: session,
+      takoInstanceId: cursor.instance,
+      takoUrl: cursor.url,
+    };
+    if (!origin || !(await this.#isRunning(origin))) {
       this.#resumed.add(session);
       return;
     }
-    const backlog = await this.#readEvents(
-      {
-        sessionId: session,
-        takoInstanceId: cursor.instance,
-        takoUrl: cursor.url,
-      },
-      cursor.seq,
-    ).catch(() => null);
+    const backlog = await this.#readEvents(origin, cursor.seq).catch(
+      () => null,
+    );
     if (!backlog) return;
+    if (!backlog.missed || backlog.events.length > 0) {
+      if (isWorking) this.#working.add(session);
+      await this.#save(session, backlog.events);
+    }
+    // 保存の途中で、読み直しが済んだことにしない
     this.#resumed.add(session);
-    if (backlog.missed && backlog.events.length === 0) return;
-    if (isWorking) this.#working.add(session);
-    await this.#save(session, backlog.events);
+    if (backlog.events.length > 0) this.#notify();
   }
 
   /** 届いた順に 1 つずつ行う。 */

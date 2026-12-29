@@ -97,6 +97,23 @@ export function renderMarkdown(source: string): {
       ? content
       : `<!--line:${line}-->${content}<!--/line:${line}-->`;
   };
+  // 詰めて書いた項目の文には、印を付ける要素がない。先頭の文は項目の行でわかる
+  const following = new Set<object>();
+  const listitem = renderer.listitem;
+  renderer.listitem = function (item) {
+    for (const token of item.tokens)
+      if (token.type === "text" && lines.get(token) !== lines.get(item))
+        following.add(token);
+    return listitem.call(this, item);
+  };
+  const text = renderer.text;
+  renderer.text = function (token) {
+    const content = text.call(this, token);
+    const line = lines.get(token);
+    return following.has(token)
+      ? `<!--line:${line}-->${content}<!--/line:${line}-->`
+      : content;
+  };
   for (const name of LINED) {
     const render = renderer[name] as (token: object) => string;
     (renderer[name] as (token: object) => string) = function (

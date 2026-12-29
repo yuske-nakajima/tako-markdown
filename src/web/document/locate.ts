@@ -296,17 +296,17 @@ export function placeOfRange(
       (item) => rangeOf(item).comparePoint(node, offset) === 0,
     );
     // 表の行や図の中の改行は、元の文の改行ではない
+    const element = part && "element" in part ? part.element : null;
     if (
       !part ||
-      !("element" in part) ||
-      !part.element.matches("p, li, h1, h2, h3, h4, h5, h6, pre:not(.diagram)")
+      element?.matches(":not(p, li, h1, h2, h3, h4, h5, h6, pre:not(.diagram))")
     )
       return part?.line;
-    const before = rangeAround(part.element);
+    const before = rangeOf(part);
     before.setEnd(node, offset);
     return (
       part.line +
-      (part.element.matches("[data-fenced]") ? 1 : 0) +
+      (element?.matches("[data-fenced]") ? 1 : 0) +
       lineBreaksIn(before)
     );
   };

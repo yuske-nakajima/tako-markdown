@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chatMessage, commentMessage, readMessage } from "../src/agent.js";
 import type { Thread } from "../src/comments.js";
 import { Conversations, conversationOf } from "../src/conversations.js";
+import { isTakoRunning } from "../src/data-directory.js";
 
 const KEY = "/work/plan.md";
 let root: string;
@@ -29,13 +30,14 @@ const readEvents = vi.fn(
     missed: false,
   }),
 );
+const isRunning = vi.fn(async () => true);
 let conversations: Conversations;
 
 beforeEach(() => {
   root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "tako-chat-")));
   backlog = [];
   readEvents.mockClear();
-  conversations = new Conversations(root, readEvents);
+  conversations = new Conversations(root, readEvents, isRunning);
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -135,7 +137,7 @@ describe("Conversations", () => {
       await conversations.link(KEY, "s1");
       for (const item of waiting) await conversations.receive(item);
       backlog = [...waiting];
-      conversations = new Conversations(root, readEvents);
+      conversations = new Conversations(root, readEvents, isRunning);
     });
 
     it("同じ tako が動いていれば、許可待ちのまま続ける", async () => {
@@ -157,6 +159,22 @@ describe("Conversations", () => {
       readEvents.mockRejectedValueOnce(new Error("timeout"));
       expect((await conversations.view(KEY)).state).toBe("idle");
       expect((await conversations.view(KEY)).state).toBe("waiting");
+    });
+
+    it("覚えていた tako が動いていなければ、呼ばずに中断にする", async () => {
+      isRunning.mockResolvedValueOnce(false);
+      expect((await conversations.view(KEY)).state).toBe("idle");
+      expect(readEvents).not.toHaveBeenCalled();
+    });
+
+    it("受け取ったイベントを読み直しで先に読んでも、知らせる", async () => {
+      const last = event(4, ended);
+      backlog.push(last);
+      const listener = vi.fn();
+      conversations.watch(listener);
+      await conversations.receive(last);
+      expect(listener).toHaveBeenCalled();
+      expect((await conversations.view(KEY)).state).toBe("idle");
     });
 
     it("tako も止まっていたら、中断にする", async () => {
@@ -222,6 +240,19 @@ describe("Conversations", () => {
     await conversations.receive(event(5, says("e")));
     expect(await texts()).toEqual(["<p>e</p>"]);
   });
+});
+
+it("tako の記録と、識別子とポートが同じときだけ、動いているとみなす", async () => {
+  const file = path.join(root, "server.json");
+  const env = { TAKO_RUNTIME_FILE: file };
+  const origin = { takoInstanceId: "t1", takoUrl: "http://127.0.0.1:123" };
+  expect(await isTakoRunning(origin, env)).toBe(false);
+  await writeFile(file, JSON.stringify({ instanceId: "t1", port: 123 }));
+  expect(await isTakoRunning(origin, env)).toBe(true);
+  await writeFile(file, JSON.stringify({ instanceId: "t1", port: 124 }));
+  expect(await isTakoRunning(origin, env)).toBe(false);
+  await writeFile(file, JSON.stringify({ instanceId: "t2", port: 123 }));
+  expect(await isTakoRunning(origin, env)).toBe(false);
 });
 
 describe("conversationOf", () => {

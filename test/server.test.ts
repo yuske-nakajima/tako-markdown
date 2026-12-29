@@ -47,10 +47,14 @@ beforeEach(async () => {
   documents = new Documents();
   comments = new CommentStore(path.join(root, "data"));
   opened = new OpenedFiles(path.join(root, "data"));
-  conversations = new Conversations(path.join(root, "data"), async () => ({
-    events: [],
-    missed: false,
-  }));
+  conversations = new Conversations(
+    path.join(root, "data"),
+    async () => ({
+      events: [],
+      missed: false,
+    }),
+    async () => true,
+  );
   const handle = createHandler({
     documents,
     web: {

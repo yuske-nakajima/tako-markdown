@@ -38,6 +38,10 @@ export class ChatPanel {
   #view = EMPTY;
   #latest = 0;
   #sending = 0;
+  /** 送る前に、欄に出ていた最後のものの時刻。 */
+  #sentAfter = 0;
+  /** 送ったあと、その文が会話の欄に出るまで、末尾を見せる。 */
+  #isFollowing = false;
   /** 最後に送れなかった理由。 */
   #reason = "";
   /** 最後に描いた中身。同じなら描き直さない。 */
@@ -141,6 +145,7 @@ export class ChatPanel {
     text: string,
     images: Array<{ name: string; type: string; data: string }>,
   ): Promise<void> {
+    this.#sentAfter = this.#view.entries.at(-1)?.at ?? 0;
     const outgoing = await request<OutgoingMessage>("/chat/compose", {
       document: this.#document?.id,
       text,
@@ -149,6 +154,7 @@ export class ChatPanel {
     if (!(await this.send(outgoing)))
       // 書いたものを欄に残す。理由は send が知らせている
       throw Object.assign(new Error(this.#reason), { code: "comment" });
+    this.#isFollowing = true;
     this.#scrollToEnd();
     void this.refresh().catch(() => {});
   }
@@ -171,15 +177,18 @@ export class ChatPanel {
     this.#drawn = drawn;
     const { scroller } = this.#host;
     const isAtEnd =
-      !this.feed.hidden &&
-      scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <
-        NEAR_END;
+      this.#isFollowing ||
+      (!this.feed.hidden &&
+        scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <
+          NEAR_END);
     this.feed.hidden = entries.length === 0;
     this.feed.replaceChildren(
       element("strong", {}, messages.documentChat),
       ...entries.map((entry) => this.#drawEntry(entry)),
     );
     if (isAtEnd) this.#scrollToEnd();
+    if (entries.some(({ kind, at }) => kind === "user" && at > this.#sentAfter))
+      this.#isFollowing = false;
     const label =
       state === "waiting"
         ? messages.waitingPermission

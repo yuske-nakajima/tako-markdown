@@ -172,7 +172,7 @@ describe("選んだ範囲の場所", () => {
       start: 13,
       end: 13,
     });
-    expect(placeAt({ quote: ["raw"] })?.lines?.start).toBe(19);
+    expect(placeAt({ quote: ["raw"] })?.lines?.start).toBe(20);
   });
 
   it("ブロックをまたぐ範囲は、最初と最後の行にする", () => {
@@ -209,5 +209,12 @@ describe("選んだ範囲の場所", () => {
     expect(linesOf("npm install")).toEqual({ start: 1, end: 2 });
     expect(linesOf("f3")).toEqual({ start: 3, end: 3 });
     expect(linesOf("f5")).toEqual({ start: 5, end: 5 });
+    document.body.innerHTML = `<article data-lines="7">${
+      renderMarkdown("- g1\n  ```\n  x\n  ```\n  g2\n  g3\n- g4\n").html
+    }</article>`;
+    expect(linesOf("x")).toEqual({ start: 3, end: 3 });
+    expect(linesOf("g2")).toEqual({ start: 5, end: 5 });
+    expect(linesOf("g3")).toEqual({ start: 6, end: 6 });
+    expect(linesOf("g4")).toEqual({ start: 7, end: 7 });
   });
 });
