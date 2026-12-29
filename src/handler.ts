@@ -5,7 +5,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { type ThemeName, themeCss } from "@yuske-nakajima/tako-plugin-kit";
-import { commentMessage, reviewRequest } from "./agent.js";
+import { chatMessage, commentMessage, reviewRequest } from "./agent.js";
 import { isAnchor } from "./anchor.js";
 import { CommentError, type CommentStore } from "./comment-store.js";
 import {
@@ -17,6 +17,11 @@ import {
   type Thread,
   type Upload,
 } from "./comments.js";
+import {
+  type Conversations,
+  conversationOf,
+  isSessionId,
+} from "./conversations.js";
 import { documentKey } from "./document-text.js";
 import { DocumentError, type Documents, documentKind } from "./documents.js";
 import { declaredEncoding } from "./encoding.js";
@@ -238,6 +243,7 @@ export interface HandlerParts {
   web: WebFiles;
   layout: LayoutFile;
   comments: CommentStore;
+  conversations: Conversations;
   workspaces: WorkspaceStore;
   opened: OpenedFiles;
 }
@@ -247,6 +253,7 @@ export function createHandler({
   web,
   layout,
   comments,
+  conversations,
   workspaces,
   opened,
 }: HandlerParts): (
@@ -413,6 +420,7 @@ export function createHandler({
     ),
     comment: thread.comments.at(-1)?.id ?? "",
     message: commentMessage(thread),
+    conversation: await conversationOf(thread.path),
   });
 
   /** 画面からのコメントの操作。@returns 知らない操作なら undefined */
@@ -476,10 +484,50 @@ export function createHandler({
         await comments.finishReview(body.review);
         return {};
       case "request":
-        return { text: reviewRequest(requireDocument(body.document).path) };
+        return {
+          text: reviewRequest(
+            requireDocument(body.document).path,
+            body.client === "codex" ? "codex" : "claude",
+          ),
+        };
       default:
         return undefined;
     }
+  };
+
+  /** 文書の会話の操作。@returns 知らない操作なら undefined */
+  const changeChat = async (
+    action: string,
+    body: Record<string, unknown>,
+  ): Promise<object | undefined> => {
+    if (action === "compose") {
+      const key = await documentKey(requireDocument(body.document).path);
+      const images = readUploads(body.images);
+      const text = typeof body.text === "string" ? body.text.trim() : "";
+      if (text.length > COMMENT_LIMITS.body || (!text && images.length === 0))
+        throw new RequestError(400, "invalid", "文を読めません");
+      const saved = await comments.saveImages(images);
+      return {
+        message: chatMessage(
+          key,
+          text,
+          saved.map((image) => image.path),
+        ),
+        conversation: await conversationOf(key),
+      };
+    }
+    if (action === "link") {
+      const { key, session } = body;
+      if (
+        typeof key !== "string" ||
+        !path.isAbsolute(key) ||
+        !isSessionId(session)
+      )
+        throw new RequestError(400, "invalid", "会話を読めません");
+      await conversations.link(key, session);
+      return {};
+    }
+    return undefined;
   };
 
   const sendFile = async (
@@ -573,6 +621,7 @@ export function createHandler({
       ),
       comments.watch(() => response.write("event: comments\ndata: {}\n\n")),
       workspaces.watch(() => response.write("event: workspaces\ndata: {}\n\n")),
+      conversations.watch(() => response.write("event: chat\ndata: {}\n\n")),
     ];
     response.on("close", () => {
       for (const stop of stops) stop();
@@ -604,7 +653,7 @@ export function createHandler({
         throw new RequestError(403, "forbidden", "Origin が違います");
       const body = await readBody(
         request,
-        root === "comments"
+        root === "comments" || root === "chat"
           ? MAX_COMMENT_BYTES
           : root === "workspaces"
             ? MAX_LIST_BYTES
@@ -630,6 +679,10 @@ export function createHandler({
       }
       if (root === "comments" && segments.length === 2) {
         const result = await changeComments(id, body);
+        if (result) return sendJson(response, 200, result);
+      }
+      if (root === "chat" && segments.length === 2) {
+        const result = await changeChat(id, body);
         if (result) return sendJson(response, 200, result);
       }
     } else if (request.method === "GET") {
@@ -676,6 +729,16 @@ export function createHandler({
           response,
           200,
           await viewComments(url.searchParams.get("document")),
+        );
+      if (url.pathname === "/chat")
+        return sendJson(
+          response,
+          200,
+          await conversations.view(
+            await documentKey(
+              requireDocument(url.searchParams.get("document")).path,
+            ),
+          ),
         );
       if (root === "comment-images" && segments.length === 2) {
         const image = await comments.image(id);

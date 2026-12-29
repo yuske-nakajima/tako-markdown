@@ -4,7 +4,8 @@ export function copyText(text: string): boolean {
   const area = document.createElement("textarea");
   area.value = text;
   area.style.cssText = "position: fixed; top: 0; opacity: 0;";
-  document.body.append(area);
+  // モーダルの外の要素は、選択できない
+  (document.querySelector("dialog:modal") ?? document.body).append(area);
   area.select();
   try {
     return document.execCommand("copy");

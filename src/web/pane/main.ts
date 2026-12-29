@@ -5,6 +5,8 @@ import {
 } from "@yuske-nakajima/tako-plugin-kit";
 import type { OpenedDocument, PaneLayout } from "../../messages.js";
 import type { Place } from "../../place.js";
+import { quotation } from "../../quote.js";
+import { copyText } from "../copy.js";
 import { isFindKey } from "../find-key.js";
 import { messages } from "../language.js";
 import { CommentsPanel } from "./comments.js";
@@ -245,6 +247,19 @@ const viewer = new Viewer(find<HTMLElement>("#viewer"), {
     refreshComments();
   },
   onComment: (anchor) => comments.start(anchor),
+  onQuote: ({ path, kind }, selected) =>
+    showNotice(
+      copyText(
+        quotation(
+          path,
+          // 行がわかるのは、このプラグインが描く Markdown だけ
+          kind === "markdown" ? selected : { ...selected, lines: null },
+          messages.heading,
+        ),
+      )
+        ? messages.quoteCopied
+        : messages.copyFailed,
+    ),
   onOpenThread: (id) => comments.openThread(id),
   onThreadsPlaced: (ids) => comments.setPlaced(ids),
   onFound: (result) => findBar.setResult(result),
@@ -369,6 +384,11 @@ function refreshComments(): void {
   void comments.refresh().catch(() => {});
 }
 
+function refreshChat(): void {
+  // 読めないときは、つながったときに読み直す
+  void comments.refreshChat().catch(() => {});
+}
+
 /** @returns 開いて出したか */
 async function openFile(path: string): Promise<boolean> {
   try {
@@ -445,6 +465,7 @@ function connect(): void {
     (event) => void showChange(JSON.parse(event.data)),
   );
   changes.addEventListener("comments", refreshComments);
+  changes.addEventListener("chat", refreshChat);
   changes.addEventListener("workspaces", refreshFiles);
   changes.addEventListener("error", () => {
     disconnected = true;
@@ -454,6 +475,7 @@ function connect(): void {
     if (disconnected) showNotice("");
     disconnected = false;
     refreshComments();
+    refreshChat();
     refreshFiles();
     void request<OpenedDocument[]>("/documents").then((documents) => {
       const current = documents.find(({ id }) => id === viewer.document?.id);

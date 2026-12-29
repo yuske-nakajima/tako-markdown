@@ -125,7 +125,7 @@ export async function collectImages(
  * エージェントの返事を HTML にする。ペインの中にそのまま入れるので、
  * 書かれた HTML は文字として出し、リンクの種類を絞り、画像は付いているものだけを出す。
  */
-function renderReply(
+export function renderReply(
   body: string,
   attachments: Attachment[],
 ): { html: string; inline: Set<Attachment> } {

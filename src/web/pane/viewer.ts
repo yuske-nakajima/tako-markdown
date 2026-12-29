@@ -8,6 +8,7 @@ import {
   type ToDocument,
 } from "../../messages.js";
 import type { Place } from "../../place.js";
+import type { Selected } from "../../quote.js";
 import { untilVisible } from "../visible.js";
 
 /** 文書の読み込みを待つ時間。超えたら、読み終わっていなくても表示する。 */
@@ -49,6 +50,7 @@ export interface ViewerEvents {
   /** 出している文書が変わったとき。 */
   onShown(): void;
   onComment(anchor: Anchor): void;
+  onQuote(document: OpenedDocument, selected: Selected): void;
   onOpenThread(id: string): void;
   /** 文章が見つかったコメントを、文書に出てくる順に受け取る。 */
   onThreadsPlaced(ids: string[]): void;
@@ -356,6 +358,10 @@ export class Viewer {
       case "tako-markdown:comment":
         if (from === this.#shown && navigator.userActivation.isActive)
           this.#events.onComment(message.anchor);
+        break;
+      case "tako-markdown:quote":
+        if (from === this.#shown && navigator.userActivation.isActive)
+          this.#events.onQuote(from.document, message.selected);
         break;
       case "tako-markdown:open-thread":
         if (from === this.#shown && navigator.userActivation.isActive)

@@ -6,6 +6,7 @@ import {
 } from "../../anchor.js";
 import { compactText, locatePassage, type Passage } from "../../passage.js";
 import type { Place } from "../../place.js";
+import { SELECTED_LIMITS, type Selected } from "../../quote.js";
 
 const SKIPPED = new Set(["SCRIPT", "STYLE", "TEMPLATE", "NOSCRIPT"]);
 
@@ -234,9 +235,8 @@ export function locateAnchors(
   });
 }
 
-/** 選んだ範囲の文章を、前後の文と一緒に覚える。文字を含まなければ null。 */
-export function anchorOfRange(document: Document, range: Range): Anchor | null {
-  const { text, at } = indexText(document);
+/** 範囲に入る文字の、at の中での番号。end は含まない。文字を含まなければ null。 */
+function charactersIn(at: TextIndex["at"], range: Range): Passage | null {
   const start = firstIndex(
     at,
     ({ node, offset }) => range.comparePoint(node, offset) >= 0,
@@ -248,7 +248,15 @@ export function anchorOfRange(document: Document, range: Range): Anchor | null {
       range.comparePoint(node, offset) > 0 ||
       (node === range.endContainer && offset >= range.endOffset),
   );
-  if (end <= start) return null;
+  return end > start ? { start, end } : null;
+}
+
+/** 選んだ範囲の文章を、前後の文と一緒に覚える。文字を含まなければ null。 */
+export function anchorOfRange(document: Document, range: Range): Anchor | null {
+  const { text, at } = indexText(document);
+  const characters = charactersIn(at, range);
+  if (!characters) return null;
+  const { start, end } = characters;
   const passage = { start, end: Math.min(end, start + MAX_ANCHOR_LENGTH) };
   const selected = passageRange(document, at, passage)?.toString() ?? "";
   // 間にスクリプトなどの見えない文字が入ると、引用が長くなる
@@ -256,6 +264,42 @@ export function anchorOfRange(document: Document, range: Range): Anchor | null {
     compactText(selected) === text.slice(passage.start, passage.end)
     ? anchorAt(text, passage, selected)
     : anchorAt(text, passage);
+}
+
+/** 選んだ範囲の、元の文の行と見出し。文字を含まなければ null。 */
+export function placeOfRange(
+  document: Document,
+  range: Range,
+): Omit<Selected, "text"> | null {
+  const { at } = indexText(document);
+  const characters = charactersIn(at, range);
+  const first = characters && at[characters.start];
+  const last = characters && at[characters.end - 1];
+  if (!first || !last) return null;
+  const lined = document.querySelector("article[data-lines]")
+    ? linedParts(document)
+    : [];
+  const lineOf = ({ node, offset }: TextIndex["at"][number]) =>
+    lined.findLast((part) => rangeOf(part).comparePoint(node, offset) === 0)
+      ?.line;
+  const start = lineOf(first);
+  const end = lineOf(last);
+  const above: Array<{ level: number; text: string }> = [];
+  for (const heading of document.querySelectorAll("h1, h2, h3, h4, h5, h6")) {
+    if (rangeAround(heading).comparePoint(first.node, first.offset) < 0) break;
+    const text = (heading.textContent ?? "").replace(/\s+/g, " ").trim();
+    if (!text || !isRendered(heading)) continue;
+    const level = Number(heading.tagName.slice(1));
+    while ((above.at(-1)?.level ?? 0) >= level) above.pop();
+    above.push({ level, text: text.slice(0, SELECTED_LIMITS.heading) });
+  }
+  return {
+    lines:
+      start === undefined || end === undefined
+        ? null
+        : { start, end: Math.max(start, end) },
+    headings: above.map((heading) => heading.text),
+  };
 }
 
 /** HTML の文書では、ファイルから写したタグや文字参照を含む文も、描いたあとの文にして候補に足す。 */

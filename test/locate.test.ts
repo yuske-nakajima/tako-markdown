@@ -5,6 +5,7 @@ import {
   anchorOfRange,
   locate,
   locateAnchors,
+  placeOfRange,
 } from "../src/web/document/locate.js";
 
 const SOURCE = `# Plan
@@ -151,5 +152,42 @@ describe("コメントする文章", () => {
     range.setStart(document.body, 0);
     range.collapse(true);
     expect(anchorOfRange(document, range)).toBe(null);
+  });
+});
+
+describe("選んだ範囲の場所", () => {
+  const placeAt = (place: Parameters<typeof locate>[1]) =>
+    placeOfRange(document, locate(document, place) as Range);
+
+  it("行と、上の階層から並べた見出しを返す", () => {
+    expect(placeAt({ quote: ["viewer first"] })).toEqual({
+      lines: { start: 3, end: 3 },
+      headings: ["Plan"],
+    });
+    expect(placeAt({ quote: ["Write the code"] })).toEqual({
+      lines: { start: 7, end: 7 },
+      headings: ["Plan", "Steps"],
+    });
+    expect(placeAt({ quote: ["review next"] })?.lines).toEqual({
+      start: 13,
+      end: 13,
+    });
+    expect(placeAt({ quote: ["raw"] })?.lines?.start).toBe(19);
+  });
+
+  it("ブロックをまたぐ範囲は、最初と最後の行にする", () => {
+    expect(placeAt({ line: { start: 3, end: 7 } })?.lines).toEqual({
+      start: 3,
+      end: 7,
+    });
+  });
+
+  it("同じ階層の見出しは、近いものだけにする", () => {
+    document.body.innerHTML =
+      "<h1>A</h1><h2>B</h2><h3>C</h3><h2>D</h2><p>text</p><h2>E</h2>";
+    expect(placeAt({ quote: ["text"] })).toEqual({
+      lines: null,
+      headings: ["A", "D"],
+    });
   });
 });

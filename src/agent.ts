@@ -1,5 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { ReviewClient } from "./chat.js";
 import { type Author, type Client, isUnread, type Thread } from "./comments.js";
 import { VERSION } from "./package-info.js";
 
@@ -87,6 +88,11 @@ export const describeUnlinked = (threads: Thread[]) =>
     quote: anchor?.exact ?? "",
   }));
 
+const THREAD_GUIDE =
+  "Answer in the thread with reply_comment_thread (threadId ";
+const CHAT_GUIDE =
+  "Answer in this conversation; your answer also appears in the pane.";
+
 /** 画面のコメントを、tako の会話に送る文。 */
 export function commentMessage(thread: Thread): string {
   const latest = thread.comments.at(-1);
@@ -102,21 +108,69 @@ export function commentMessage(thread: Thread): string {
       : []),
     `Comment: ${latest?.body ?? ""}`,
     ...(latest?.attachments ?? []).map((image) => `Image: ${image.path}`),
-    `Answer in the thread with reply_comment_thread (threadId ${thread.id}), so the reply appears beside the passage.`,
+    `${THREAD_GUIDE}${thread.id}), so the reply appears beside the passage. Do not repeat the reply in the conversation.`,
   ].join("\n");
 }
 
+/** 文書の会話の入力欄に書いた文を、tako の会話に送る文。 */
+export function chatMessage(
+  file: string,
+  text: string,
+  images: string[],
+): string {
+  return [
+    `I am reading ${file} in the Markdown pane. ${CHAT_GUIDE}`,
+    "",
+    text,
+    ...images.map((image) => `Image: ${image}`),
+  ].join("\n");
+}
+
+/** commentMessage と chatMessage の文から、利用者が書いたものを取り出す。ほかの文はそのまま返す。 */
+export function readMessage(message: string): {
+  text: string;
+  images: number;
+  thread?: string;
+} {
+  const lines = message.split("\n");
+  let written: string[];
+  let thread: string | undefined;
+  if (lines[0]?.endsWith(` in the Markdown pane. ${CHAT_GUIDE}`))
+    written = lines.slice(2);
+  else if (lines[0]?.endsWith(" in the Markdown pane.")) {
+    const first = lines.findIndex((line) => line.startsWith("Comment: "));
+    const guide = lines.at(-1) ?? "";
+    thread = guide.startsWith(THREAD_GUIDE)
+      ? /^[0-9a-f]+/.exec(guide.slice(THREAD_GUIDE.length))?.[0]
+      : undefined;
+    if (first < 0 || !thread) return { text: message, images: 0 };
+    written = lines.slice(first, -1);
+    written[0] = written[0]?.slice("Comment: ".length) ?? "";
+  } else return { text: message, images: 0 };
+  let images = 0;
+  while (written.at(-1)?.startsWith("Image: ")) {
+    written.pop();
+    images += 1;
+  }
+  return { text: written.join("\n"), images, ...(thread ? { thread } : {}) };
+}
+
 /** 会話に貼ると、コメントを待つコマンドを動かし始める文。 */
-export function reviewRequest(file: string): string {
+export function reviewRequest(file: string, client: ReviewClient): string {
   const cli = cliCommand();
+  const brief = client === "claude" ? " --brief" : "";
   return [
     `Please review ${file} with me. I will write comments on it in tako's Markdown pane.`,
-    "Run this command in the background and keep it running:",
-    `${cli} review ${shellQuote(file)}`,
-    "In Claude Code, start it with the Monitor tool and add --brief: each comment then notifies you with its thread id, and you read the whole thread with get_comment_thread. Monitor stops after 30 minutes; start it again, and unanswered comments are delivered again.",
+    client === "claude"
+      ? "Start this command with the Monitor tool and keep it running:"
+      : "Run this command in the background and keep it running:",
+    `${cli} review ${shellQuote(file)}${brief}`,
+    client === "claude"
+      ? "Each comment notifies you with its thread id, and you read the whole thread with get_comment_thread. If that tool is not available, leave out --brief. Monitor stops after 30 minutes; start it again, and unanswered comments are delivered again."
+      : "If you cannot read output while a command is running, add --once and run it again after each reply.",
     "Each JSON line it prints is a comment I wrote. Read the document and any attached images, then answer in that thread with reply_comment_thread, or with:",
     `${cli} review reply <thread-id> '<reply>'`,
-    "The command exits when I finish the review, or with a replaced event when another conversation starts waiting on this file. If you cannot read output while a command is running, add --once and run it again after each reply.",
+    "The command exits when I finish the review, or with a replaced event when another conversation starts waiting on this file.",
     RELINK_GUIDE,
     REPLY_GUIDE,
   ].join("\n");
