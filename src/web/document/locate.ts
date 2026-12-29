@@ -266,6 +266,18 @@ export function anchorOfRange(document: Document, range: Range): Anchor | null {
     : anchorAt(text, passage);
 }
 
+/** 範囲の文字とコメントに入る、改行の数。 */
+function lineBreaksIn(range: Range): number {
+  const walker = range.startContainer.ownerDocument?.createTreeWalker(
+    range.cloneContents(),
+    NodeFilter.SHOW_TEXT | NodeFilter.SHOW_COMMENT,
+  );
+  let count = 0;
+  while (walker?.nextNode())
+    count += (walker.currentNode.nodeValue ?? "").split("\n").length - 1;
+  return count;
+}
+
 /** 選んだ範囲の、元の文の行と見出し。文字を含まなければ null。 */
 export function placeOfRange(
   document: Document,
@@ -295,8 +307,7 @@ export function placeOfRange(
     return (
       part.line +
       (part.element.matches("[data-fenced]") ? 1 : 0) +
-      before.toString().split("\n").length -
-      1
+      lineBreaksIn(before)
     );
   };
   const start = lineOf(first);

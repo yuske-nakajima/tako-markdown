@@ -202,5 +202,12 @@ describe("選んだ範囲の場所", () => {
     expect(linesOf("c2 c3")).toEqual({ start: 7, end: 8 });
     expect(linesOf("d2")).toEqual({ start: 12, end: 12 });
     expect(linesOf("e2")).toEqual({ start: 15, end: 15 });
+    document.body.innerHTML = `<article data-lines="6">${
+      renderMarkdown("f1 `npm\ninstall` f2\nf3 <!-- x\ny --> f4\nf5 `` ` ``")
+        .html
+    }</article>`;
+    expect(linesOf("npm install")).toEqual({ start: 1, end: 2 });
+    expect(linesOf("f3")).toEqual({ start: 3, end: 3 });
+    expect(linesOf("f5")).toEqual({ start: 5, end: 5 });
   });
 });

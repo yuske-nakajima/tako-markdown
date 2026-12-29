@@ -64,6 +64,18 @@ export function renderMarkdown(source: string): {
   };
   // ブロックの中の行を、改行の数で数えられるようにする
   renderer.br = () => "<br>\n";
+  const codespan = renderer.codespan;
+  renderer.codespan = function (token) {
+    if (!token.raw.includes("\n")) return codespan.call(this, token);
+    const fence = /^`+/.exec(token.raw)?.[0].length ?? 0;
+    const inner = token.raw.slice(fence, -fence);
+    // 両端の空白は 1 つずつ除かれるので、改行だったら外に残す
+    const trimmed = inner.length - token.text.length === 2;
+    const text = trimmed ? inner.slice(1, -1) : inner;
+    const edge = (character = "") =>
+      trimmed && character === "\n" ? "\n" : "";
+    return `${edge(inner[0])}<code>${escapeHtml(text)}</code>${edge(inner.at(-1))}`;
+  };
   let tasks = 0;
   renderer.checkbox = ({ checked }) => {
     const index = tasks;

@@ -153,6 +153,12 @@ describe("Conversations", () => {
       expect(await texts()).toEqual(["Bash  success"]);
     });
 
+    it("読み直しに失敗したら、次の機会に読み直す", async () => {
+      readEvents.mockRejectedValueOnce(new Error("timeout"));
+      expect((await conversations.view(KEY)).state).toBe("idle");
+      expect((await conversations.view(KEY)).state).toBe("waiting");
+    });
+
     it("tako も止まっていたら、中断にする", async () => {
       readEvents.mockResolvedValueOnce({ events: [], missed: true });
       expect((await conversations.view(KEY)).state).toBe("idle");
@@ -168,6 +174,26 @@ describe("Conversations", () => {
     expect(await isNew(KEY)).toBe(false);
     expect(await isNew("/work/other.md")).toBe(false);
     expect(await isNew("/elsewhere/a.md")).toBe(true);
+  });
+
+  it("続きの会話でも、フォルダーが変わったら確かめる", async () => {
+    await mkdir(path.join(root, "proj/docs"), { recursive: true });
+    const key = path.join(root, "proj/docs/a.md");
+    await writeFile(key, "a");
+    await conversations.link(key, "s1");
+    await mkdir(path.join(root, "proj/.git"));
+    expect((await conversations.address(key, "a")).isNewFolder).toBe(true);
+    await conversations.link(key, "s1");
+    expect((await conversations.address(key, "a")).isNewFolder).toBe(false);
+  });
+
+  it("覚えたフォルダーを読めなくても、送る文を返す", async () => {
+    vi.spyOn(console, "error").mockImplementationOnce(() => {});
+    await writeFile(path.join(root, "conversations.json"), "{");
+    expect(await conversations.address(KEY, "a")).toMatchObject({
+      message: "a",
+      isNewFolder: true,
+    });
   });
 
   it("文書の会話でないセッションの中身は残さない", async () => {

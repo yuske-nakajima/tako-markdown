@@ -152,13 +152,15 @@ export class Conversations {
   /** 文書の会話に送る文に、送り先を添える。 */
   async address(key: string, message: string): Promise<OutgoingMessage> {
     const conversation = await conversationOf(key);
-    const { conversations, folders } = await this.#index.read();
+    // コメントを保存したあとにも呼ばれる。覚えたフォルダーを読めなければ、確かめ直す
+    const { folders } = await this.#index.read().catch((error) => {
+      console.error(error);
+      return { folders: [] as string[] };
+    });
     return {
       message,
       conversation,
-      isNewFolder:
-        !folders.includes(conversation.cwd) &&
-        !conversations.some((item) => item.path === key),
+      isNewFolder: !folders.includes(conversation.cwd),
     };
   }
 
@@ -167,8 +169,9 @@ export class Conversations {
     return this.#enqueue(async () => {
       const sessions = await this.#load();
       const previous = sessions.get(key);
-      if (previous === session) return;
       const { cwd } = await conversationOf(key);
+      const { folders } = await this.#index.read();
+      if (previous === session && folders.includes(cwd)) return;
       await this.#index.update((data) => {
         data.conversations = [
           ...data.conversations.filter((item) => item.path !== key),
@@ -176,6 +179,7 @@ export class Conversations {
         ];
         if (!data.folders.includes(cwd)) data.folders.push(cwd);
       });
+      if (previous === session) return;
       sessions.set(key, session);
       if (previous && ![...sessions.values()].includes(previous)) {
         this.#logs.delete(previous);
@@ -204,9 +208,11 @@ export class Conversations {
         return;
       }
       await this.#resume(sessionId);
-      const { cursor } = await this.#log(sessionId).read();
-      const last = cursor?.instance === takoInstanceId ? cursor.seq : 0;
+      const { cursor, isWorking } = await this.#log(sessionId).read();
+      const isSame = cursor?.instance === takoInstanceId;
+      const last = isSame ? cursor.seq : 0;
       if (seq <= last) return;
+      if (isSame && isWorking) this.#working.add(sessionId);
       let events = [event];
       if (seq > last + 1) {
         const backlog = await this.#readEvents(event, last).catch(() => null);
@@ -246,12 +252,14 @@ export class Conversations {
     };
   }
 
-  /** 起動し直したあとに 1 度だけ、同じ tako から続きを読む。tako も起動し直していたら、返事は止まっている。 */
+  /** 起動し直したあとに、同じ tako から続きを読む。通信に失敗したら、次の機会に読み直す。tako も起動し直していたら、返事は止まっている。 */
   async #resume(session: string): Promise<void> {
     if (this.#resumed.has(session)) return;
-    this.#resumed.add(session);
     const { cursor, isWorking } = await this.#log(session).read();
-    if (!cursor) return;
+    if (!cursor) {
+      this.#resumed.add(session);
+      return;
+    }
     const backlog = await this.#readEvents(
       {
         sessionId: session,
@@ -260,7 +268,9 @@ export class Conversations {
       },
       cursor.seq,
     ).catch(() => null);
-    if (!backlog || (backlog.missed && backlog.events.length === 0)) return;
+    if (!backlog) return;
+    this.#resumed.add(session);
+    if (backlog.missed && backlog.events.length === 0) return;
     if (isWorking) this.#working.add(session);
     await this.#save(session, backlog.events);
   }
