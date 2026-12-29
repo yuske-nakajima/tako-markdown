@@ -28,7 +28,8 @@ The target is one JSON object. `path` must be absolute (`~/` works), because the
 
 The user selects a passage in the pane and comments on it. Comments reach you as a message in the tako conversation, or through the review command.
 
-- Read the thread with `get_comment_thread`, then answer with `reply_comment_thread`, so the reply appears beside the passage. Do not answer only in the conversation.
+- Read the thread with `get_comment_thread`, then answer with `reply_comment_thread`, so the reply appears beside the passage. Do not answer only in the conversation, and do not repeat the reply there.
+- A message that says the user is reading a document in the pane, without a thread id, was written below the comments. Answer it in the conversation; the answer also appears in the pane.
 - If you rewrote the commented passage, pass `quote` with the passage as it is now.
 - When a result lists `unlinked` threads, move them with `relink_comment_threads`. If you deleted the text, reply to say so instead.
 - Resolve a thread only when the user asks for it.

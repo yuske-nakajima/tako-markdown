@@ -51,12 +51,30 @@ export function renderMarkdown(source: string): {
     if (token.lang?.trim().toLowerCase() !== "mermaid") {
       const tokens = codeTokens(token.text, token.lang);
       const html = code.call(this, token);
-      return tokens
+      const marked = tokens
         ? html.replace("<code", `<code data-tokens="${tokens}"`)
         : html;
+      // 字下げのコードには、囲みの行がない
+      return token.codeBlockStyle === "indented"
+        ? marked
+        : marked.replace("<pre", "<pre data-fenced");
     }
     hasDiagram = true;
     return `<pre class="diagram">${escapeHtml(token.text)}</pre>\n`;
+  };
+  // ブロックの中の行を、改行の数で数えられるようにする
+  renderer.br = () => "<br>\n";
+  const codespan = renderer.codespan;
+  renderer.codespan = function (token) {
+    if (!token.raw.includes("\n")) return codespan.call(this, token);
+    const fence = /^`+/.exec(token.raw)?.[0].length ?? 0;
+    const inner = token.raw.slice(fence, -fence);
+    // 両端の空白は 1 つずつ除かれるので、改行だったら外に残す
+    const trimmed = inner.length - token.text.length === 2;
+    const text = trimmed ? inner.slice(1, -1) : inner;
+    const edge = (character = "") =>
+      trimmed && character === "\n" ? "\n" : "";
+    return `${edge(inner[0])}<code>${escapeHtml(text)}</code>${edge(inner.at(-1))}`;
   };
   let tasks = 0;
   renderer.checkbox = ({ checked }) => {
@@ -78,6 +96,23 @@ export function renderMarkdown(source: string): {
     return line === undefined
       ? content
       : `<!--line:${line}-->${content}<!--/line:${line}-->`;
+  };
+  // 詰めて書いた項目の文には、印を付ける要素がない。先頭の文は項目の行でわかる
+  const following = new Set<object>();
+  const listitem = renderer.listitem;
+  renderer.listitem = function (item) {
+    for (const token of item.tokens)
+      if (token.type === "text" && lines.get(token) !== lines.get(item))
+        following.add(token);
+    return listitem.call(this, item);
+  };
+  const text = renderer.text;
+  renderer.text = function (token) {
+    const content = text.call(this, token);
+    const line = lines.get(token);
+    return following.has(token)
+      ? `<!--line:${line}-->${content}<!--/line:${line}-->`
+      : content;
   };
   for (const name of LINED) {
     const render = renderer[name] as (token: object) => string;

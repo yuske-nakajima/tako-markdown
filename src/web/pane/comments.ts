@@ -1,4 +1,5 @@
 import type { Anchor } from "../../anchor.js";
+import type { OutgoingMessage } from "../../chat.js";
 import type {
   CommentedFile,
   CommentsView,
@@ -10,10 +11,12 @@ import type { OpenedDocument } from "../../messages.js";
 import { copyText } from "../copy.js";
 import { messages } from "../language.js";
 import { hasSize } from "../visible.js";
+import { ChatPanel } from "./chat.js";
 import { type Composer, createComposer } from "./composer.js";
 import { button, element } from "./dom.js";
+import { menuButton } from "./menu.js";
 import { reasonOf, request } from "./request.js";
-import { sendTakoMessage } from "./tako-message.js";
+import { openReviewDialog, type ReviewDialog } from "./review-dialog.js";
 
 /** 書いている途中の新しいコメント。 */
 interface NewComment {
@@ -25,10 +28,9 @@ interface NewComment {
 const REFRESH_MS = 15_000;
 
 /** 会話に送る文と、その中のコメント。 */
-interface Outgoing {
+interface Outgoing extends OutgoingMessage {
   thread: string;
   comment: string;
-  message: string;
   /** 待っているコマンドが受け取るので、送らなくてよいか。 */
   reviewing: boolean;
 }
@@ -99,6 +101,10 @@ export class CommentsPanel {
   readonly #compose = element("div", { className: "compose", hidden: true });
   readonly #list = element("div", { className: "threads" });
   readonly #foot = element("div", { className: "foot" });
+  /** 見出しと入力欄の間の、スクロールする部分。 */
+  readonly #body = element("div", { className: "body" });
+  readonly #chat: ChatPanel;
+  #reviewDialog: (ReviewDialog & { document: string }) | null = null;
   readonly #seen: IntersectionObserver;
 
   constructor(
@@ -109,6 +115,12 @@ export class CommentsPanel {
     this.#root = root;
     this.#toggle = toggle;
     this.#host = host;
+    this.#chat = new ChatPanel({
+      notice: (text) => host.notice(text),
+      fail: (error) => this.#fail(error),
+      openThread: (id) => this.openThread(id),
+      scroller: this.#body,
+    });
     this.#seen = new IntersectionObserver((entries) => {
       if (entries.some(({ isIntersecting }) => isIntersecting))
         this.#markSeen();
@@ -122,14 +134,26 @@ export class CommentsPanel {
         button("＋", () => this.start(null), {
           name: messages.commentDocument,
         }),
+        menuButton(messages.commentsMenu, () => [
+          {
+            label: `${messages.askReview}…`,
+            onSelect: () => this.#askReview(),
+            disabled: this.#host.document() === null,
+          },
+        ]),
         button("×", () => this.setOpen(false), {
           name: messages.closeComments,
         }),
       ),
+      this.#body,
+      this.#chat.dock,
+    );
+    this.#body.append(
       this.#review,
       this.#compose,
       this.#list,
       this.#foot,
+      this.#chat.feed,
     );
     root.addEventListener("click", (event) => {
       const link =
@@ -158,6 +182,10 @@ export class CommentsPanel {
     this.#draw();
   }
 
+  refreshChat(): Promise<void> {
+    return this.#chat.refresh();
+  }
+
   /** 出している文書のコメントを読み直す。 */
   async refresh(): Promise<void> {
     this.#latest += 1;
@@ -171,6 +199,7 @@ export class CommentsPanel {
       this.#draft = null;
       this.#fresh.clear();
       this.#draw();
+      this.#run(() => this.#chat.show(this.#host.document()));
     }
     const view = await request<CommentsView>(
       `/comments${id === null ? "" : `?document=${encodeURIComponent(id)}`}`,
@@ -185,6 +214,8 @@ export class CommentsPanel {
     this.#draw();
     this.#sendThreads();
     this.#host.onFiles(view.files);
+    if (this.#reviewDialog?.document === id)
+      this.#reviewDialog.update(view.review && clientName(view.review));
   }
 
   setPlaced(ids: string[]): void {
@@ -221,8 +252,9 @@ export class CommentsPanel {
   }
 
   openThread(id: string): void {
-    this.setOpen(true);
+    // 解決済みのスレッドは、選んでいるときだけ描かれる
     this.#setActive(id);
+    this.setOpen(true);
     this.#cards
       .get(id)
       ?.root.scrollIntoView({ block: "nearest", behavior: "instant" });
@@ -274,7 +306,8 @@ export class CommentsPanel {
     this.#run(() => this.refresh());
   }
 
-  async #deliver({ thread, comment, message }: Outgoing): Promise<void> {
+  async #deliver(outgoing: Outgoing): Promise<void> {
+    const { thread, comment } = outgoing;
     // 利用者の操作の直後しか送れないので、前の返事を待たずに送る
     const count = (change: number) => {
       const left = (this.#sending.get(thread) ?? 0) + change;
@@ -284,9 +317,8 @@ export class CommentsPanel {
     };
     count(1);
     try {
-      if (await sendTakoMessage(message))
+      if (await this.#chat.send(outgoing))
         await request("/comments/delivered", { thread, comment });
-      else this.#host.notice(messages.notSent);
     } finally {
       count(-1);
     }
@@ -297,8 +329,35 @@ export class CommentsPanel {
     return request<Outgoing>("/comments/message", { thread });
   }
 
-  #copy(text: string, done: string): void {
-    this.#host.notice(copyText(text) ? done : messages.copyFailed);
+  #copy(text: string, done: string): boolean {
+    const copied = copyText(text);
+    this.#host.notice(copied ? done : messages.copyFailed);
+    return copied;
+  }
+
+  #askReview(): void {
+    const current = this.#host.document();
+    if (!current) return;
+    const { review } = this.#view;
+    const dialog = openReviewDialog({
+      connected: review && clientName(review),
+      copy: async (client) => {
+        try {
+          const { text } = await request<{ text: string }>(
+            "/comments/request",
+            { document: current.id, client },
+          );
+          return this.#copy(text, messages.requestCopied);
+        } catch (error) {
+          this.#fail(error);
+          return false;
+        }
+      },
+      onClose: () => {
+        this.#reviewDialog = null;
+      },
+    });
+    this.#reviewDialog = { ...dialog, document: current.id };
   }
 
   #setActive(id: string | null): void {
@@ -323,7 +382,7 @@ export class CommentsPanel {
   /** 見えている未読の返事を、見たものとして覚える。 */
   #markSeen(): void {
     if (this.#root.hidden || document.hidden || !hasSize(this.#root)) return;
-    const box = this.#root.getBoundingClientRect();
+    const box = this.#body.getBoundingClientRect();
     for (const { id, unread } of this.#view.threads) {
       if (!unread) continue;
       const rect = this.#cards.get(id)?.root.getBoundingClientRect();
@@ -555,7 +614,7 @@ export class CommentsPanel {
   }
 
   #drawFoot(): void {
-    const { threads, files, review } = this.#view;
+    const { threads, files } = this.#view;
     const current = this.#host.document();
     const resolved = threads.filter((thread) => thread.resolved).length;
     const others = files.filter(({ reviewing, open }) => open > 0 || reviewing);
@@ -574,23 +633,6 @@ export class CommentsPanel {
         element("label", {}, box, `${messages.showResolved} (${resolved})`),
       );
     }
-    if (current && !review)
-      parts.push(
-        element(
-          "p",
-          { className: "hint" },
-          button(messages.copyRequest, () =>
-            this.#run(async () => {
-              const { text } = await request<{ text: string }>(
-                "/comments/request",
-                { document: current.id },
-              );
-              this.#copy(text, messages.requestCopied);
-            }),
-          ),
-          messages.requestHint,
-        ),
-      );
     const listed = others.filter(({ path }) => path !== this.#view.path);
     if (listed.length > 0)
       parts.push(

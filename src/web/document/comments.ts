@@ -1,6 +1,8 @@
 import type { Anchor } from "../../anchor.js";
 import type { FromDocument } from "../../messages.js";
-import { anchorOfRange, locateAnchors } from "./locate.js";
+import { cutText } from "../../quote.js";
+import { anchorOfRange, locateAnchors, placeOfRange } from "./locate.js";
+import { createSelectionCard, type SelectionLabels } from "./selection-card.js";
 
 const NAME = "tako-markdown-comment";
 const ACTIVE_NAME = "tako-markdown-comment-active";
@@ -18,44 +20,9 @@ export interface DocumentComments {
   rangeOf(id: string): Range | null;
 }
 
-/** 文書のスタイルが影響しないよう、ボタンを別の木に置く。 */
-function createButton(label: string): {
-  host: HTMLElement;
-  button: HTMLButtonElement;
-} {
-  const host = document.createElement("div");
-  host.dataset.takoUi = "";
-  host.style.cssText = "all: initial; position: fixed; z-index: 2147483646;";
-  host.hidden = true;
-  const button = document.createElement("button");
-  button.type = "button";
-  button.textContent = `💬 ${label}`;
-  const root = host.attachShadow({ mode: "closed" });
-  const sheet = new CSSStyleSheet();
-  sheet.replaceSync(`
-    :host([hidden]) { display: none !important; }
-    button {
-      min-height: 32px;
-      padding: 0 12px;
-      border: 1px solid #0a6aa1;
-      border-radius: 9999px;
-      background: #0a6aa1;
-      box-shadow: 0 2px 8px rgb(0 0 0 / 0.3);
-      color: #fff;
-      font: 500 14px/1 system-ui, sans-serif;
-      white-space: nowrap;
-      cursor: pointer;
-    }
-    button:focus-visible { outline: 2px solid #5ec2f0; outline-offset: 2px; }
-  `);
-  root.adoptedStyleSheets.push(sheet);
-  root.append(button);
-  return { host, button };
-}
-
-/** 選んだ文章にコメントするボタンと、コメントのある文章の印を出す。 */
+/** 選んだ文章への操作と、コメントのある文章の印を出す。 */
 export function setUpComments(
-  labels: { comment: string },
+  labels: SelectionLabels,
   send: (message: FromDocument) => void,
 ): DocumentComments {
   const registry = globalThis.CSS?.highlights;
@@ -66,8 +33,6 @@ export function setUpComments(
   `);
   document.adoptedStyleSheets.push(sheet);
 
-  const { host, button } = createButton(labels.comment);
-  document.documentElement.append(host);
   let threads: Array<{ id: string; anchor: Anchor }> = [];
   let active: string | null = null;
   let ranges = new Map<string, Range>();
@@ -79,35 +44,88 @@ export function setUpComments(
     const range = selection.getRangeAt(0);
     return range.toString().trim() ? range : null;
   };
-  const showButton = () => {
+  const finish = (work: (range: Range) => void) => () => {
+    const range = selectedRange();
+    dismiss();
+    if (range) work(range);
+  };
+  const card = createSelectionCard(
+    labels,
+    finish((range) => {
+      const anchor = anchorOfRange(document, range);
+      document.getSelection()?.removeAllRanges();
+      if (anchor) send({ type: "tako-markdown:comment", anchor });
+    }),
+    finish((range) => {
+      const place = placeOfRange(document, range);
+      // range の文字には、段落の間の改行が入らない
+      const text = cutText(document.getSelection()?.toString() ?? "");
+      if (place)
+        send({ type: "tako-markdown:quote", selected: { ...place, text } });
+    }),
+  );
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let isPressed = false;
+  /** 閉じたあとは、選び直すまで出さない。 */
+  let place: ReturnType<typeof placeOfRange> = null;
+  const dismiss = () => {
+    clearTimeout(timer);
+    place = null;
+    card.hide();
+  };
+  const showCard = () => {
     const rects = selectedRange()?.getClientRects();
     const last = rects?.[rects.length - 1];
-    host.hidden = !last;
-    if (!last) return;
-    const { width, height } = host.getBoundingClientRect();
-    const below = last.bottom + 8;
-    host.style.left = `${Math.max(4, Math.min(last.right - width / 2, window.innerWidth - width - 4))}px`;
-    host.style.top = `${Math.max(4, below + height < window.innerHeight ? below : last.top - height - 8)}px`;
+    if (last && place) card.show(last, place);
+    else card.hide();
   };
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  document.addEventListener("selectionchange", () => {
-    host.hidden = true;
+  const settle = () => {
     clearTimeout(timer);
-    timer = setTimeout(showButton, SELECTION_SETTLE_MS);
+    if (isPressed) return;
+    timer = setTimeout(() => {
+      const range = selectedRange();
+      place = range && placeOfRange(document, range);
+      showCard();
+    }, SELECTION_SETTLE_MS);
+  };
+  document.addEventListener("selectionchange", () => {
+    dismiss();
+    settle();
   });
-  document.addEventListener("scroll", showButton, {
+  // 文書のスクリプトが止めても届くよう、先に受け取る
+  window.addEventListener(
+    "pointerdown",
+    ({ target }) => {
+      if (target instanceof Element && target.closest("[data-tako-ui]")) return;
+      isPressed = true;
+      dismiss();
+    },
+    true,
+  );
+  for (const type of ["pointerup", "pointercancel"])
+    window.addEventListener(
+      type,
+      () => {
+        if (!isPressed) return;
+        isPressed = false;
+        settle();
+      },
+      true,
+    );
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key !== "Escape" || !card.visible) return;
+      event.preventDefault();
+      event.stopPropagation();
+      dismiss();
+    },
+    true,
+  );
+  window.addEventListener("blur", dismiss);
+  document.addEventListener("scroll", showCard, {
     passive: true,
     capture: true,
-  });
-  // 押したときに選択が消えないようにする
-  button.addEventListener("pointerdown", (event) => event.preventDefault());
-  button.addEventListener("mousedown", (event) => event.preventDefault());
-  button.addEventListener("click", () => {
-    const range = selectedRange();
-    const anchor = range && anchorOfRange(document, range);
-    document.getSelection()?.removeAllRanges();
-    host.hidden = true;
-    if (anchor) send({ type: "tako-markdown:comment", anchor });
   });
 
   const draw = () => {
@@ -120,7 +138,7 @@ export function setUpComments(
     registry.set(NAME, passive);
     registry.set(ACTIVE_NAME, chosen);
   };
-  const place = () => {
+  const placeThreads = () => {
     const found = locateAnchors(
       document,
       threads.map(({ anchor }) => anchor),
@@ -149,7 +167,7 @@ export function setUpComments(
     if (!isLost || relocating !== undefined) return;
     relocating = setTimeout(() => {
       relocating = undefined;
-      place();
+      placeThreads();
     }, RELOCATE_MS);
   }).observe(document.body, {
     childList: true,
@@ -184,7 +202,7 @@ export function setUpComments(
         return;
       }
       threads = next;
-      place();
+      placeThreads();
     },
     rangeOf: (id) => ranges.get(id) ?? null,
   };

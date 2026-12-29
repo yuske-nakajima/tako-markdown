@@ -189,8 +189,8 @@ importers:
         specifier: 2.6.0
         version: 2.6.0
       '@yuske-nakajima/tako-plugin-kit':
-        specifier: 0.6.0
-        version: 0.6.0
+        specifier: 0.8.0
+        version: 0.8.0
       entities:
         specifier: 9.0.0
         version: 9.0.0
@@ -766,8 +766,8 @@ packages:
   '@vitest/spy@5.1.2':
     resolution: {integrity: sha512-PQl0/3+p9GaY71+MHywN6oyHfLhVDD5kcbm7oNRldA2F0ExMU3S8RQdnpteJ9gFAdK5P6KCgE6LqCpUgy57KzA==}
 
-  '@yuske-nakajima/tako-plugin-kit@0.6.0':
-    resolution: {integrity: sha512-wGhjCu5uyo563NuE9WV2rMOFcXxir7RNA+SzikAv4t4EepVCQZe0q41uL07qGez8m+plIwHrFD65ky2hX6HBxQ==}
+  '@yuske-nakajima/tako-plugin-kit@0.8.0':
+    resolution: {integrity: sha512-XasrgylHpTbhIeR5o27JKvM0PyrapJWwvfiZOQivkdFap93G39P5neQ/UHmIIhbPfDcnreNg87u6UbL1SjYopA==}
     engines: {node: '>=22.22.0'}
     hasBin: true
 
@@ -1860,7 +1860,7 @@ snapshots:
 
   '@vitest/spy@5.1.2': {}
 
-  '@yuske-nakajima/tako-plugin-kit@0.6.0': {}
+  '@yuske-nakajima/tako-plugin-kit@0.8.0': {}
 
   assertion-error@2.0.1: {}
 

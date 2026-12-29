@@ -16,7 +16,10 @@ npx @yuske-nakajima/tako plugin add https://github.com/yuske-nakajima/tako-markd
 - Claude can open a file there and light up a line, a heading, or a quoted passage. Ask, for example, "Show me docs/plan.md and point at the part about the release"
 - Links between documents open in the pane, and the browser's back and forward buttons move between the places you have read. There is a table of contents, a readable width, zoom for diagrams, and code highlighting. Checking a task list item writes to the file
 - Files are organized into workspaces and shown as a list, as folders, or as favorites. You can reorder them, search all of them, and find text in a document (⌘F / Ctrl+F). Removing a file from a list does not delete it
-- Select a passage to comment on it. Comments follow the passage through small edits and can carry images. Claude answers in the thread. Ask "Review docs/plan.md with me" and it answers each comment as you write it
+- Select a passage to comment on it. Comments follow the passage through small edits and can carry images. Claude answers in the thread
+- Each document has its own conversation. Your comments, and what you write below them, go to that conversation, and the tools Claude uses and its answers appear in the pane. When Claude is waiting for your permission, a button opens the conversation so you can answer. You can also send to the session open in tako instead. The conversation starts in the document's git repository, or in its folder outside one, and asks you first when the folder is new
+- Select a passage and press "Copy as a quote" to copy the file's path, the lines, the heading, and the text. Paste it into any conversation to talk about that passage
+- Claude Code or Codex in a terminal can review with you too. "Ask another conversation to review" in the comment menu shows the steps and whether it is connected
 - Claude has tools to add files, order them, and route them to workspaces. Write your routing guide under "Name and routing" in the workspace menu
 
 ## Move from zatto

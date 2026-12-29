@@ -16,6 +16,13 @@
       "title": "Markdown"
     }
   ],
+  "events": [
+    "session",
+    "turn",
+    "tool",
+    "tool-input",
+    "message"
+  ],
   "navigate": {
     "method": "markdown.navigate",
     "styles": [

@@ -1,6 +1,7 @@
 import type { PointingStyle, ThemeName } from "@yuske-nakajima/tako-plugin-kit";
 import { type Anchor, isAnchor } from "./anchor.js";
 import type { Place } from "./place.js";
+import { isSelected, type Selected } from "./quote.js";
 
 /** サーバーがペインに渡す、開いた文書。 */
 export interface OpenedDocument {
@@ -90,6 +91,8 @@ export type FromDocument =
   | { type: "tako-markdown:jump"; at: string }
   /** 選んだ文章へのコメントを書き始める。 */
   | { type: "tako-markdown:comment"; anchor: Anchor }
+  /** 選んだ文章を、場所と一緒にコピーする。 */
+  | { type: "tako-markdown:quote"; selected: Selected }
   | { type: "tako-markdown:open-thread"; id: string }
   /** 文章が見つかったコメントを、文書に出てくる順に並べたもの。 */
   | { type: "tako-markdown:threads-placed"; ids: string[] }
@@ -128,6 +131,8 @@ export function isFromDocument(value: unknown): value is FromDocument {
       return typeof message.at === "string" && message.at.startsWith("#");
     case "tako-markdown:comment":
       return isAnchor(message.anchor);
+    case "tako-markdown:quote":
+      return isSelected(message.selected);
     case "tako-markdown:open-thread":
       return typeof message.id === "string";
     case "tako-markdown:threads-placed":

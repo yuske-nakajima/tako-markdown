@@ -128,9 +128,10 @@ iframe.loading {
 
 #comments {
   box-sizing: border-box;
-  flex: 0 0 50%;
-  padding: 0 var(--tako-space-md) var(--tako-space-md);
-  overflow: auto;
+  display: flex;
+  flex: 0 0 60%;
+  flex-direction: column;
+  min-height: 0;
   border-top: 1px solid var(--tako-color-border);
   background: var(--tako-color-surface);
 }
@@ -170,14 +171,46 @@ iframe.loading {
 }
 
 #comments .head {
-  position: sticky;
-  top: 0;
-  z-index: 1;
   display: flex;
   gap: var(--tako-space-xs);
   align-items: center;
-  padding: var(--tako-space-sm) 0;
-  background: var(--tako-color-surface);
+  padding: var(--tako-space-sm) var(--tako-space-md);
+}
+
+#comments .body {
+  flex: 1;
+  min-height: 0;
+  padding: 0 var(--tako-space-md) var(--tako-space-md);
+  overflow: auto;
+}
+
+#comments .dock {
+  padding: var(--tako-space-sm) var(--tako-space-md);
+  border-top: 1px solid var(--tako-color-border);
+}
+
+#comments .status {
+  display: flex;
+  gap: var(--tako-space-sm);
+  align-items: center;
+  margin-bottom: var(--tako-space-xs);
+  color: var(--tako-color-text-muted);
+  font-size: var(--tako-font-size-sm);
+}
+
+#comments .status span {
+  flex: 1;
+}
+
+#comments .status button {
+  flex: none;
+}
+
+#comments .destination {
+  display: flex;
+  gap: var(--tako-space-sm);
+  align-items: center;
+  font-size: var(--tako-font-size-sm);
 }
 
 #comments .head strong {
@@ -391,11 +424,6 @@ iframe.loading {
   list-style: none;
 }
 
-#comments .hint button {
-  margin-right: var(--tako-space-sm);
-  color: var(--tako-color-text);
-}
-
 #comments .foot li {
   display: flex;
   gap: var(--tako-space-xs);
@@ -422,6 +450,55 @@ iframe.loading {
 
 #comments .actions button:first-child {
   margin-right: auto;
+}
+
+#comments .chat {
+  margin-top: var(--tako-space-lg);
+  padding-top: var(--tako-space-md);
+  border-top: 1px solid var(--tako-color-border);
+}
+
+#comments .chat section.user {
+  padding: var(--tako-space-sm);
+  border-radius: var(--tako-radius-md);
+  background: var(--tako-color-background);
+}
+
+#comments .chat section.user button {
+  margin-top: var(--tako-space-xs);
+  font-size: var(--tako-font-size-sm);
+}
+
+#comments .tool {
+  display: flex;
+  gap: var(--tako-space-sm);
+  align-items: baseline;
+  margin-top: var(--tako-space-xs);
+  color: var(--tako-color-text-muted);
+  font-size: var(--tako-font-size-sm);
+}
+
+#comments .tool code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--tako-font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#comments .tool span {
+  flex: none;
+}
+
+#comments
+  .tool:is([data-state="error"], [data-state="denied"])
+  span:last-child {
+  color: var(--tako-color-danger);
+}
+
+#comments .tool[data-state="waiting"] span:last-child {
+  color: var(--tako-color-warning);
 }
 
 /* 本文が細くなりすぎない幅では、横に並べる */

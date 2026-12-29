@@ -123,7 +123,7 @@ describe("review コマンド", () => {
     "依頼のコマンドは、名前の中の記号をシェルに読ませない",
     () => {
       const name = "/work/a $(echo x) `echo y` $1 'b'.md";
-      const command = reviewRequest(name)
+      const command = reviewRequest(name, "codex")
         .split("\n")
         .find((line) => line.includes(" review '"));
       const quoted = command?.slice(command.indexOf(" review ") + 8);

@@ -107,6 +107,92 @@ dialog button.danger {
   color: var(--tako-color-danger);
 }
 
+.review-dialog .clients {
+  display: flex;
+  gap: var(--tako-space-sm);
+}
+
+.review-dialog .clients label {
+  display: flex;
+  flex: 1;
+  gap: var(--tako-space-sm);
+  align-items: center;
+  padding: var(--tako-space-sm) var(--tako-space-md);
+  border: 1px solid var(--tako-color-border);
+  border-radius: var(--tako-radius-md);
+  cursor: pointer;
+}
+
+.review-dialog .clients label:has(:checked) {
+  border-color: var(--tako-color-brand);
+}
+
+.review-dialog .clients input {
+  width: auto;
+  min-height: 0;
+}
+
+.review-dialog ol {
+  display: grid;
+  gap: var(--tako-space-sm);
+  margin: 0;
+  padding: 0;
+  counter-reset: step;
+  list-style: none;
+}
+
+.review-dialog li {
+  display: flex;
+  gap: var(--tako-space-sm);
+  align-items: center;
+  min-height: 32px;
+  color: var(--tako-color-text-muted);
+  counter-increment: step;
+}
+
+.review-dialog li::before {
+  display: grid;
+  flex: none;
+  place-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid currentcolor;
+  border-radius: var(--tako-radius-full);
+  content: counter(step);
+}
+
+.review-dialog li[data-done]::before {
+  content: "✓";
+}
+
+.review-dialog li[aria-current] {
+  color: var(--tako-color-text);
+  font-weight: var(--tako-font-weight-bold);
+}
+
+.review-dialog li span {
+  flex: 1;
+}
+
+.review-dialog li button {
+  min-height: 32px;
+  padding: 0 var(--tako-space-md);
+}
+
+.review-dialog .connection {
+  padding: var(--tako-space-sm) var(--tako-space-md);
+  border-left: 3px solid var(--tako-color-border);
+  background: var(--tako-color-surface);
+}
+
+.review-dialog .connection[data-state="pasting"] {
+  border-color: var(--tako-color-warning);
+}
+
+.review-dialog .connection[data-state="connected"] {
+  border-color: var(--tako-color-brand);
+}
+
 .menu button:disabled {
   opacity: 0.5;
   cursor: default;

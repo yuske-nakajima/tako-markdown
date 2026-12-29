@@ -14,6 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CommentStore } from "../src/comment-store.js";
+import { Conversations } from "../src/conversations.js";
 import { Documents, MAX_DOCUMENT_BYTES } from "../src/documents.js";
 import { createHandler } from "../src/handler.js";
 import { LayoutFile } from "../src/layout.js";
@@ -26,6 +27,7 @@ let documents: Documents;
 let server: Server;
 let origin: string;
 let comments: CommentStore;
+let conversations: Conversations;
 let opened: OpenedFiles;
 
 beforeEach(async () => {
@@ -45,6 +47,14 @@ beforeEach(async () => {
   documents = new Documents();
   comments = new CommentStore(path.join(root, "data"));
   opened = new OpenedFiles(path.join(root, "data"));
+  conversations = new Conversations(
+    path.join(root, "data"),
+    async () => ({
+      events: [],
+      missed: false,
+    }),
+    async () => true,
+  );
   const handle = createHandler({
     documents,
     web: {
@@ -53,6 +63,7 @@ beforeEach(async () => {
     },
     layout: new LayoutFile(path.join(root, "data/layout.json")),
     comments,
+    conversations,
     workspaces: new WorkspaceStore(path.join(root, "data")),
     opened,
   });
@@ -703,5 +714,70 @@ describe("コメント", () => {
     ).toBe(422);
     expect(await status({}, { origin: "null" })).toBe(403);
     expect((await view(id)).threads).toEqual([]);
+  });
+});
+
+describe("文書の会話", () => {
+  it("書いた文と、会話を始める場所と名前を返す", async () => {
+    await mkdir(path.join(root, ".git"));
+    const { body } = await open("docs/plan.md");
+    const response = await post("/chat/compose", {
+      document: body.document.id,
+      text: " なぜ？ ",
+    });
+    const { message, conversation, isNewFolder } = await response.json();
+    expect(isNewFolder).toBe(true);
+    expect(message).toMatch(/plan\.md in the Markdown pane\..*\n\nなぜ？$/);
+    expect(conversation).toEqual({
+      key: path.join(root, "docs/plan.md"),
+      cwd: root,
+      title: "Plan",
+    });
+  });
+
+  it("空の文、ほかのサイト、形の違うセッションを断る", async () => {
+    const { body } = await open("docs/plan.md");
+    const document = body.document.id;
+    expect((await post("/chat/compose", { document, text: " " })).status).toBe(
+      400,
+    );
+    const key = path.join(root, "docs/plan.md");
+    expect((await post("/chat/link", { key, session: "../s1" })).status).toBe(
+      400,
+    );
+    expect(
+      (
+        await post(
+          "/chat/link",
+          { key, session: "s1" },
+          { origin: "http://127.0.0.1:1" },
+        )
+      ).status,
+    ).toBe(403);
+  });
+
+  it("結び付けた会話の様子を返す", async () => {
+    const { body } = await open("docs/plan.md");
+    const view = async () =>
+      (await fetch(`${origin}/chat?document=${body.document.id}`)).json();
+    expect(await view()).toMatchObject({ session: null, entries: [] });
+    const key = path.join(root, "docs/plan.md");
+    await post("/chat/link", { key, session: "s1" });
+    await conversations.receive({
+      takoInstanceId: "t1",
+      takoUrl: "http://127.0.0.1:1",
+      sessionId: "s1",
+      seq: 1,
+      at: 1,
+      kind: "message",
+      role: "assistant",
+      text: "**はい** <img src=x>",
+      images: 0,
+    });
+    const { session, entries } = await view();
+    expect(session).toBe("s1");
+    expect(entries[0].html).toBe(
+      "<p><strong>はい</strong> &lt;img src=x&gt;</p>\n",
+    );
   });
 });
