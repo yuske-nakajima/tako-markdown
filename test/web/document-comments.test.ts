@@ -57,3 +57,19 @@ it("選択を外したら、外したことを知らせる", () => {
   vi.runAllTimers();
   expect(reported().at(-1)).toBeNull();
 });
+
+it("同じ文章を選び直したら、もう 1 度知らせる", () => {
+  select("First");
+  vi.runAllTimers();
+  window.dispatchEvent(new Event("pointerdown"));
+  document.getSelection()?.removeAllRanges();
+  vi.advanceTimersByTime(1);
+  select("First");
+  window.dispatchEvent(new Event("pointerup"));
+  vi.runAllTimers();
+  expect(reported()).toEqual([
+    expect.objectContaining({ text: "First" }),
+    null,
+    expect.objectContaining({ text: "First" }),
+  ]);
+});

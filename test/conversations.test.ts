@@ -10,6 +10,9 @@ import type {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Conversations, conversationOf } from "../src/conversations.js";
 import { isTakoRunning } from "../src/data-directory.js";
+import { readTitle } from "../src/document-text.js";
+
+vi.mock("../src/document-text.js", { spy: true });
 
 const KEY = "/work/plan.md";
 let root: string;
@@ -108,6 +111,30 @@ describe("Conversations", () => {
       event(5, { ...other, event: "ended", result: "success" }),
     );
     expect(await stateOf()).toBe("working");
+  });
+
+  it("返事の途中で考えや文の区間が終わっても、状態を変えない", async () => {
+    await conversations.link(KEY, "s1");
+    const section: PluginEventBody = {
+      kind: "turn",
+      event: "section",
+      section: "thinking",
+      startedAt: 1,
+      endedAt: 2,
+    };
+    await conversations.receive(event(1, started));
+    await conversations.receive(event(2, section));
+    expect(await stateOf()).toBe("working");
+    await conversations.receive(event(3, asks));
+    await conversations.receive(event(4, section));
+    expect(await stateOf()).toBe("waiting");
+  });
+
+  it("様子を見るときと結び付けるときは、文書の中身を読まない", async () => {
+    vi.mocked(readTitle).mockClear();
+    await conversations.link(KEY, "s1");
+    await conversations.view(KEY);
+    expect(readTitle).not.toHaveBeenCalled();
   });
 
   it("答えないまま返事が終わった許可を、次の返事に持ち越さない", async () => {

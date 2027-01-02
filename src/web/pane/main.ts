@@ -114,10 +114,12 @@ async function display(
     if (current === latest) stayOnShown();
     throw error;
   }
+  // より新しい操作が失敗すると、この文書が出たままになるので、出ていれば知らせる
+  if (viewer.reading?.path === path)
+    viewing.open(opened.document, { pointed, byClaude });
   if (current !== latest) return null;
   // 待つ間に、前の文書の中を移っていることがある
   if (trail.step.path !== path) record();
-  viewing.open(opened.document, { pointed, byClaude });
   // 一覧を読み直す間に利用者が動いても、元に戻さない
   if (returnAt !== null)
     await viewer.returnTo(opened.document, returnAt, top).catch(() => {});

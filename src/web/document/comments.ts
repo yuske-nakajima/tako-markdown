@@ -112,6 +112,8 @@ export function setUpComments(
   };
   document.addEventListener("selectionchange", () => {
     dismiss();
+    // 外したことをすぐに知らせないと、同じ文章を選び直しても、変わっていないことになる
+    if (!selectedRange()) report(null);
     settle();
   });
   // 文書のスクリプトが止めても届くよう、先に受け取る

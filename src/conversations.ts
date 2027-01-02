@@ -78,21 +78,21 @@ export function isSessionId(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9-]{1,100}$/.test(value);
 }
 
-/** 会話を始める場所と名前。場所は、文書のある git のリポジトリーの直下で、なければ文書のフォルダー。 */
+/** 会話を始める場所。文書のある git のリポジトリーの直下で、なければ文書のフォルダー。 */
+async function folderOf(key: string): Promise<string> {
+  const folder = path.dirname(key);
+  for (let at = folder; ; at = path.dirname(at)) {
+    // worktree とサブモジュールでは、.git はファイルになる
+    if (await stat(path.join(at, ".git")).catch(() => null)) return at;
+    if (path.dirname(at) === at) return folder;
+  }
+}
+
+/** 会話を始める場所と名前。名前のために文書の全体を読む。 */
 export async function conversationOf(
   key: string,
 ): Promise<DocumentConversation> {
-  const folder = path.dirname(key);
-  let cwd = folder;
-  for (let at = folder; ; at = path.dirname(at)) {
-    // worktree とサブモジュールでは、.git はファイルになる
-    if (await stat(path.join(at, ".git")).catch(() => null)) {
-      cwd = at;
-      break;
-    }
-    if (path.dirname(at) === at) break;
-  }
-  return { key, cwd, title: await readTitle(key) };
+  return { key, cwd: await folderOf(key), title: await readTitle(key) };
 }
 
 /** 文書ごとの会話のセッションを覚え、tako のイベントから、返事の途中か、許可を待っているかを知る。 */
@@ -156,7 +156,7 @@ export class Conversations {
     return this.#enqueue(async () => {
       const sessions = await this.#load();
       const previous = sessions.get(key);
-      const { cwd } = await conversationOf(key);
+      const cwd = await folderOf(key);
       const { folders } = await this.#index.read();
       if (previous === session && folders.includes(cwd)) return;
       await this.#index.update((data) => {
@@ -211,7 +211,7 @@ export class Conversations {
   }
 
   async view(key: string): Promise<ConversationView> {
-    const { cwd } = await conversationOf(key);
+    const cwd = await folderOf(key);
     const { folders } = await this.#index.read();
     const folder = folders.includes(cwd) ? cwd : null;
     const session = (await this.#load()).get(key) ?? null;
@@ -329,12 +329,12 @@ export class Conversations {
       return [];
     }
     if (event.kind === "turn") {
-      if (event.event === "started") {
-        this.#working.add(sessionId);
-        return waiting;
+      if (event.event === "ended") {
+        this.#working.delete(sessionId);
+        return [];
       }
-      this.#working.delete(sessionId);
-      return [];
+      this.#working.add(sessionId);
+      return waiting;
     }
     if (event.kind !== "tool") return waiting;
     const others = waiting.filter(({ id }) => id !== event.toolUseId);

@@ -26,6 +26,8 @@ export class Conversation {
   #view = EMPTY;
   #latest = 0;
   #sending = 0;
+  /** 描いた内容。同じものを描き直すと、押している途中のボタンとフォーカスが消える。 */
+  #drawn = "";
 
   constructor(host: ConversationHost) {
     this.#host = host;
@@ -109,6 +111,9 @@ export class Conversation {
           : this.#sending > 0
             ? messages.sending
             : "";
+    const drawn = JSON.stringify([state, session, label]);
+    if (drawn === this.#drawn) return;
+    this.#drawn = drawn;
     this.status.dataset.state = state;
     this.status.replaceChildren(
       element("span", {}, label),

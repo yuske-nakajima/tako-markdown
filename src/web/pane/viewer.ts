@@ -380,11 +380,12 @@ export class Viewer {
           this.#events.onQuote(from.document, message.selected);
         break;
       case "tako-markdown:selection":
-        if (
-          from === this.#shown &&
-          (message.selected === null || this.#isChosen(from))
-        )
-          this.#events.onSelect(from.document, message.selected);
+        // 受け取れない選択でも、前に選んだ文章はもう選ばれていない
+        if (from === this.#shown)
+          this.#events.onSelect(
+            from.document,
+            this.#isChosen(from) ? message.selected : null,
+          );
         break;
       case "tako-markdown:open-thread":
         if (from === this.#shown && navigator.userActivation.isActive)
