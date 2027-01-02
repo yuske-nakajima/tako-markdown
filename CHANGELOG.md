@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/yuske-nakajima/tako-markdown/compare/v0.3.0...v0.4.0) (2027-01-02)
+
+
+### Features
+
+* 開いた文書と選んだ文章を tako のチャットに添える ([#8](https://github.com/yuske-nakajima/tako-markdown/issues/8)) ([5b57b42](https://github.com/yuske-nakajima/tako-markdown/commit/5b57b4282890d463c0b6752bd8ab95bb84860680))
+
 ## [0.3.0](https://github.com/yuske-nakajima/tako-markdown/compare/v0.2.0...v0.3.0) (2026-12-29)
 
 
