@@ -6,7 +6,7 @@
     "command": "npx",
     "args": [
       "-y",
-      "@yuske-nakajima/tako-markdown@0.3.0",
+      "@yuske-nakajima/tako-markdown@0.4.0",
       "server"
     ]
   },
