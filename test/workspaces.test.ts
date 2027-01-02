@@ -1,5 +1,6 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import {
+  chmod,
   mkdir,
   readdir,
   readFile,
@@ -118,6 +119,25 @@ describe("一覧", () => {
     );
     expect(JSON.parse(last).workspaces.at(-1).name).toBe(`${BACKUP_LIMIT + 3}`);
   });
+
+  it.skipIf(process.getuid?.() === 0)(
+    "控えの置き場を一覧できなくても、控えを残す",
+    async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const directory = path.join(data, "backups");
+      await store.create("a");
+      await store.create("b");
+      const before = (await readdir(directory)).length;
+      await chmod(directory, 0o300);
+      try {
+        await store.create("c");
+      } finally {
+        await chmod(directory, 0o700);
+        vi.restoreAllMocks();
+      }
+      expect(await readdir(directory)).toHaveLength(before + 1);
+    },
+  );
 
   it.each([
     ["同じ時刻に続けて書いても", 0],

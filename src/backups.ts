@@ -5,13 +5,9 @@ import { writeAtomically } from "./atomic-file.js";
 
 export const BACKUP_LIMIT = 20;
 
-/** 控えの名前を、古い順に並べる。置き場がまだなければ空。 */
+/** 控えの名前を、古い順に並べる。 */
 async function list(directory: string, name: string): Promise<string[]> {
-  const files = await readdir(directory).catch((error) => {
-    if (error.code === "ENOENT") return [];
-    throw error;
-  });
-  return files
+  return (await readdir(directory))
     .filter((file) => file.startsWith(`${name}-`) && file.endsWith(".json"))
     .sort();
 }
@@ -44,7 +40,9 @@ export async function keepBackup(
   text: string,
 ): Promise<void> {
   try {
-    const stamp = stampAfter((await list(directory, name)).at(-1));
+    // 置き場がまだないか、一覧できないときも、控えは残す
+    const existing = await list(directory, name).catch(() => []);
+    const stamp = stampAfter(existing.at(-1));
     const id = randomBytes(3).toString("hex");
     await writeAtomically(
       path.join(directory, `${name}-${stamp}-${id}.json`),
