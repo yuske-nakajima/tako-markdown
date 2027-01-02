@@ -11,8 +11,8 @@ import type { OpenedDocument } from "../../messages.js";
 import { copyText } from "../copy.js";
 import { messages } from "../language.js";
 import { hasSize } from "../visible.js";
-import { ChatPanel } from "./chat.js";
 import { type Composer, createComposer } from "./composer.js";
+import { Conversation } from "./conversation.js";
 import { button, element } from "./dom.js";
 import { menuButton } from "./menu.js";
 import { reasonOf, request } from "./request.js";
@@ -55,6 +55,8 @@ export interface CommentsHost {
   /** コメントのある文書の一覧が変わったとき。 */
   onFiles(files: CommentedFile[]): void;
   onOpen(): void;
+  /** 出している文書の、会話を始めたことのあるフォルダーが変わったとき。 */
+  onFolder(folder: string | null): void;
 }
 
 /** スレッドの表示。書きかけの返信を残すため、更新のたびに作り直すのは中身だけにする。 */
@@ -101,9 +103,9 @@ export class CommentsPanel {
   readonly #compose = element("div", { className: "compose", hidden: true });
   readonly #list = element("div", { className: "threads" });
   readonly #foot = element("div", { className: "foot" });
-  /** 見出しと入力欄の間の、スクロールする部分。 */
+  /** 見出しと会話の様子の間の、スクロールする部分。 */
   readonly #body = element("div", { className: "body" });
-  readonly #chat: ChatPanel;
+  readonly #conversation: Conversation;
   #reviewDialog: (ReviewDialog & { document: string }) | null = null;
   readonly #seen: IntersectionObserver;
 
@@ -115,11 +117,10 @@ export class CommentsPanel {
     this.#root = root;
     this.#toggle = toggle;
     this.#host = host;
-    this.#chat = new ChatPanel({
+    this.#conversation = new Conversation({
       notice: (text) => host.notice(text),
       fail: (error) => this.#fail(error),
-      openThread: (id) => this.openThread(id),
-      scroller: this.#body,
+      onFolder: (folder) => host.onFolder(folder),
     });
     this.#seen = new IntersectionObserver((entries) => {
       if (entries.some(({ isIntersecting }) => isIntersecting))
@@ -146,15 +147,9 @@ export class CommentsPanel {
         }),
       ),
       this.#body,
-      this.#chat.dock,
+      this.#conversation.status,
     );
-    this.#body.append(
-      this.#review,
-      this.#compose,
-      this.#list,
-      this.#foot,
-      this.#chat.feed,
-    );
+    this.#body.append(this.#review, this.#compose, this.#list, this.#foot);
     root.addEventListener("click", (event) => {
       const link =
         event.target instanceof Element
@@ -182,8 +177,8 @@ export class CommentsPanel {
     this.#draw();
   }
 
-  refreshChat(): Promise<void> {
-    return this.#chat.refresh();
+  refreshConversation(): Promise<void> {
+    return this.#conversation.refresh();
   }
 
   /** 出している文書のコメントを読み直す。 */
@@ -199,7 +194,7 @@ export class CommentsPanel {
       this.#draft = null;
       this.#fresh.clear();
       this.#draw();
-      this.#run(() => this.#chat.show(this.#host.document()));
+      this.#run(() => this.#conversation.show(this.#host.document()));
     }
     const view = await request<CommentsView>(
       `/comments${id === null ? "" : `?document=${encodeURIComponent(id)}`}`,
@@ -317,7 +312,7 @@ export class CommentsPanel {
     };
     count(1);
     try {
-      if (await this.#chat.send(outgoing))
+      if (await this.#conversation.send(outgoing))
         await request("/comments/delivered", { thread, comment });
     } finally {
       count(-1);

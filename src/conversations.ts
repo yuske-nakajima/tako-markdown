@@ -4,21 +4,14 @@ import type {
   PluginEvent,
   PluginEventBacklog,
 } from "@yuske-nakajima/tako-plugin-kit";
-import { readMessage } from "./agent.js";
 import type {
-  ChatEntry,
-  ChatView,
+  ConversationView,
   DocumentConversation,
   OutgoingMessage,
 } from "./chat.js";
 import { readTitle } from "./document-text.js";
-import { renderReply } from "./reply.js";
 import { SharedFile } from "./shared-file.js";
 
-/** 会話ごとに残す数。古いものから消す。 */
-const MAX_ENTRIES = 200;
-const MAX_TEXT = 20_000;
-const MAX_DETAIL = 300;
 /** 会話と結び付いていないセッションの、tako の場所を覚える数。 */
 const MAX_ORIGINS = 500;
 
@@ -31,14 +24,25 @@ interface IndexData {
   folders: string[];
 }
 
+/** 利用者の許可を待っているツール。 */
+interface WaitingTool {
+  kind: "tool";
+  id: string;
+  state: "waiting";
+}
+
 interface LogData {
   version: 1;
   /** 最後に受け取ったイベント。 */
   cursor: { instance: string; url: string; seq: number } | null;
   /** cursor の時点で、返事の途中か。 */
   isWorking: boolean;
-  entries: ChatEntry[];
+  /** 版 1 の記録には、会話の文や、終わったツールも入っている。 */
+  entries: Array<WaitingTool | { kind: string; state?: string }>;
 }
+
+const isWaiting = (entry: LogData["entries"][number]): entry is WaitingTool =>
+  entry.kind === "tool" && entry.state === "waiting";
 
 function isIndexData(value: unknown): value is IndexData {
   const data = value as Partial<IndexData> | null;
@@ -74,27 +78,6 @@ export function isSessionId(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9-]{1,100}$/.test(value);
 }
 
-/** 引数のうち、何をしているかがわかるものを 1 つ選ぶ。 */
-function detailOf(input: unknown): string {
-  if (typeof input !== "object" || input === null) return "";
-  const given = input as Record<string, unknown>;
-  for (const name of [
-    "file_path",
-    "notebook_path",
-    "command",
-    "pattern",
-    "url",
-    "query",
-    "path",
-    "description",
-  ]) {
-    const value = given[name];
-    if (typeof value === "string" && value.trim())
-      return value.trim().slice(0, MAX_DETAIL);
-  }
-  return "";
-}
-
 /** 会話を始める場所と名前。場所は、文書のある git のリポジトリーの直下で、なければ文書のフォルダー。 */
 export async function conversationOf(
   key: string,
@@ -112,7 +95,7 @@ export async function conversationOf(
   return { key, cwd, title: await readTitle(key) };
 }
 
-/** 文書ごとの会話で起きたことを、tako のイベントから集めて残す。 */
+/** 文書ごとの会話のセッションを覚え、tako のイベントから、返事の途中か、許可を待っているかを知る。 */
 export class Conversations {
   readonly #directory: string;
   readonly #readEvents: (
@@ -203,7 +186,7 @@ export class Conversations {
     });
   }
 
-  /** tako から届いたイベントを受け取る。文書の会話でなければ、中身を残さない。 */
+  /** tako から届いたイベントを受け取る。 */
   receive(event: PluginEvent): Promise<void> {
     return this.#enqueue(async () => {
       const { sessionId, takoInstanceId, takoUrl, seq } = event;
@@ -227,32 +210,23 @@ export class Conversations {
     });
   }
 
-  async view(key: string): Promise<ChatView> {
+  async view(key: string): Promise<ConversationView> {
+    const { cwd } = await conversationOf(key);
+    const { folders } = await this.#index.read();
+    const folder = folders.includes(cwd) ? cwd : null;
     const session = (await this.#load()).get(key) ?? null;
-    if (session === null) return { session, state: "idle", entries: [] };
+    if (session === null) return { session, state: "idle", folder };
     if (!this.#resumed.has(session))
       await this.#enqueue(() => this.#resume(session));
     const { entries } = await this.#log(session).read();
-    const isWorking = this.#working.has(session);
-    const isWaiting = entries.some(
-      (entry) => entry.kind === "tool" && entry.state === "waiting",
-    );
     return {
       session,
-      state: !isWorking ? "idle" : isWaiting ? "waiting" : "working",
-      entries: entries.map((entry) => {
-        if (entry.kind === "assistant")
-          return {
-            kind: entry.kind,
-            at: entry.at,
-            html: renderReply(entry.text, []).html,
-          };
-        return entry.kind === "tool" &&
-          !isWorking &&
-          (entry.state === "running" || entry.state === "waiting")
-          ? { ...entry, state: "stopped" }
-          : entry;
-      }),
+      state: !this.#working.has(session)
+        ? "idle"
+        : entries.some(isWaiting)
+          ? "waiting"
+          : "working",
+      folder,
     };
   }
 
@@ -333,8 +307,9 @@ export class Conversations {
   async #save(session: string, events: PluginEvent[]): Promise<void> {
     if (events.length === 0) return;
     await this.#log(session).update((data) => {
+      let waiting = data.entries.filter(isWaiting);
       for (const event of events) {
-        this.#apply(data.entries, event);
+        waiting = this.#apply(waiting, event);
         data.cursor = {
           instance: event.takoInstanceId,
           url: event.takoUrl,
@@ -342,64 +317,31 @@ export class Conversations {
         };
       }
       data.isWorking = this.#working.has(session);
-      data.entries = data.entries.slice(-MAX_ENTRIES);
+      data.entries = waiting;
     });
   }
 
-  #apply(entries: ChatEntry[], event: PluginEvent): void {
-    const { sessionId, at } = event;
+  /** @returns イベントのあとに、許可を待っているツール */
+  #apply(waiting: WaitingTool[], event: PluginEvent): WaitingTool[] {
+    const { sessionId } = event;
     if (event.kind === "session") {
       this.#working.delete(sessionId);
-      for (const entry of entries)
-        if (
-          entry.kind === "tool" &&
-          (entry.state === "running" || entry.state === "waiting")
-        )
-          entry.state = "stopped";
-      return;
+      return [];
     }
     if (event.kind === "turn") {
-      if (event.event === "ended") this.#working.delete(sessionId);
-      else this.#working.add(sessionId);
-      return;
-    }
-    if (event.kind === "message") {
-      if (event.role === "assistant") {
-        const text = event.text.slice(0, MAX_TEXT);
-        if (text.trim()) entries.push({ kind: "assistant", at, text });
-        return;
+      if (event.event === "started") {
+        this.#working.add(sessionId);
+        return waiting;
       }
-      const message = readMessage(event.text);
-      entries.push({
-        kind: "user",
-        at,
-        ...message,
-        text: message.text.slice(0, MAX_TEXT),
-        images: message.images + event.images,
-      });
-      return;
+      this.#working.delete(sessionId);
+      return [];
     }
-    if (event.kind === "tool" && event.event === "started") {
-      this.#working.add(sessionId);
-      entries.push({
-        kind: "tool",
-        at,
-        id: event.toolUseId,
-        name: event.name,
-        detail: "",
-        state: "running",
-      });
-      return;
-    }
-    const tool = entries.findLast(
-      (entry) => entry.kind === "tool" && entry.id === event.toolUseId,
-    );
-    if (tool?.kind !== "tool") return;
-    if (event.kind === "tool-input") tool.detail = detailOf(event.input);
-    else if (event.event === "ended") tool.state = event.result;
-    else {
-      this.#working.add(sessionId);
-      tool.state = "waiting";
-    }
+    if (event.kind !== "tool") return waiting;
+    const others = waiting.filter(({ id }) => id !== event.toolUseId);
+    if (event.event === "ended") return others;
+    this.#working.add(sessionId);
+    return event.event === "waiting"
+      ? [...others, { kind: "tool", id: event.toolUseId, state: "waiting" }]
+      : others;
   }
 }

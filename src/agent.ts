@@ -88,11 +88,6 @@ export const describeUnlinked = (threads: Thread[]) =>
     quote: anchor?.exact ?? "",
   }));
 
-const THREAD_GUIDE =
-  "Answer in the thread with reply_comment_thread (threadId ";
-const CHAT_GUIDE =
-  "Answer in this conversation; your answer also appears in the pane.";
-
 /** 画面のコメントを、tako の会話に送る文。 */
 export function commentMessage(thread: Thread): string {
   const latest = thread.comments.at(-1);
@@ -108,51 +103,8 @@ export function commentMessage(thread: Thread): string {
       : []),
     `Comment: ${latest?.body ?? ""}`,
     ...(latest?.attachments ?? []).map((image) => `Image: ${image.path}`),
-    `${THREAD_GUIDE}${thread.id}), so the reply appears beside the passage. Do not repeat the reply in the conversation.`,
+    `Answer in the thread with reply_comment_thread (threadId ${thread.id}), so the reply appears beside the passage. Do not repeat the reply in the conversation.`,
   ].join("\n");
-}
-
-/** 文書の会話の入力欄に書いた文を、tako の会話に送る文。 */
-export function chatMessage(
-  file: string,
-  text: string,
-  images: string[],
-): string {
-  return [
-    `I am reading ${file} in the Markdown pane. ${CHAT_GUIDE}`,
-    "",
-    text,
-    ...images.map((image) => `Image: ${image}`),
-  ].join("\n");
-}
-
-/** commentMessage と chatMessage の文から、利用者が書いたものを取り出す。ほかの文はそのまま返す。 */
-export function readMessage(message: string): {
-  text: string;
-  images: number;
-  thread?: string;
-} {
-  const lines = message.split("\n");
-  let written: string[];
-  let thread: string | undefined;
-  if (lines[0]?.endsWith(` in the Markdown pane. ${CHAT_GUIDE}`))
-    written = lines.slice(2);
-  else if (lines[0]?.endsWith(" in the Markdown pane.")) {
-    const first = lines.findIndex((line) => line.startsWith("Comment: "));
-    const guide = lines.at(-1) ?? "";
-    thread = guide.startsWith(THREAD_GUIDE)
-      ? /^[0-9a-f]+/.exec(guide.slice(THREAD_GUIDE.length))?.[0]
-      : undefined;
-    if (first < 0 || !thread) return { text: message, images: 0 };
-    written = lines.slice(first, -1);
-    written[0] = written[0]?.slice("Comment: ".length) ?? "";
-  } else return { text: message, images: 0 };
-  let images = 0;
-  while (written.at(-1)?.startsWith("Image: ")) {
-    written.pop();
-    images += 1;
-  }
-  return { text: written.join("\n"), images, ...(thread ? { thread } : {}) };
 }
 
 /** 会話に貼ると、コメントを待つコマンドを動かし始める文。 */

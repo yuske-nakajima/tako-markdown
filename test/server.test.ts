@@ -718,16 +718,15 @@ describe("コメント", () => {
 });
 
 describe("文書の会話", () => {
-  it("書いた文と、会話を始める場所と名前を返す", async () => {
+  it("コメントに、会話を始める場所と名前を添える", async () => {
     await mkdir(path.join(root, ".git"));
     const { body } = await open("docs/plan.md");
-    const response = await post("/chat/compose", {
+    const response = await post("/comments/create", {
       document: body.document.id,
-      text: " なぜ？ ",
+      text: "なぜ？",
     });
-    const { message, conversation, isNewFolder } = await response.json();
+    const { conversation, isNewFolder } = await response.json();
     expect(isNewFolder).toBe(true);
-    expect(message).toMatch(/plan\.md in the Markdown pane\..*\n\nなぜ？$/);
     expect(conversation).toEqual({
       key: path.join(root, "docs/plan.md"),
       cwd: root,
@@ -735,12 +734,7 @@ describe("文書の会話", () => {
     });
   });
 
-  it("空の文、ほかのサイト、形の違うセッションを断る", async () => {
-    const { body } = await open("docs/plan.md");
-    const document = body.document.id;
-    expect((await post("/chat/compose", { document, text: " " })).status).toBe(
-      400,
-    );
+  it("ほかのサイトと、形の違うセッションを断る", async () => {
     const key = path.join(root, "docs/plan.md");
     expect((await post("/chat/link", { key, session: "../s1" })).status).toBe(
       400,
@@ -760,7 +754,11 @@ describe("文書の会話", () => {
     const { body } = await open("docs/plan.md");
     const view = async () =>
       (await fetch(`${origin}/chat?document=${body.document.id}`)).json();
-    expect(await view()).toMatchObject({ session: null, entries: [] });
+    expect(await view()).toEqual({
+      session: null,
+      state: "idle",
+      folder: null,
+    });
     const key = path.join(root, "docs/plan.md");
     await post("/chat/link", { key, session: "s1" });
     await conversations.receive({
@@ -769,15 +767,15 @@ describe("文書の会話", () => {
       sessionId: "s1",
       seq: 1,
       at: 1,
-      kind: "message",
-      role: "assistant",
-      text: "**はい** <img src=x>",
-      images: 0,
+      kind: "tool",
+      toolUseId: "u1",
+      name: "Bash",
+      event: "waiting",
     });
-    const { session, entries } = await view();
-    expect(session).toBe("s1");
-    expect(entries[0].html).toBe(
-      "<p><strong>はい</strong> &lt;img src=x&gt;</p>\n",
-    );
+    expect(await view()).toEqual({
+      session: "s1",
+      state: "waiting",
+      folder: path.join(root, "docs"),
+    });
   });
 });

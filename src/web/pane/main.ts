@@ -1,6 +1,7 @@
 import {
   listenTakoInit,
   listenTakoPoint,
+  reportTakoViewing,
   type TakoPointRequest,
 } from "@yuske-nakajima/tako-plugin-kit";
 import type { OpenedDocument, PaneLayout } from "../../messages.js";
@@ -280,6 +281,7 @@ const comments = new CommentsPanel(find<HTMLElement>("#comments"), talkButton, {
   openLink: openExternal,
   notice: showNotice,
   onFiles: (commented) => files.setComments(commented),
+  onFolder: (cwd) => reportTakoViewing({ cwd, selection: null }),
   onOpen: () => {
     if (spacious.matches) return;
     showFiles(false);
@@ -386,9 +388,9 @@ function refreshComments(): void {
   void comments.refresh().catch(() => {});
 }
 
-function refreshChat(): void {
+function refreshConversation(): void {
   // 読めないときは、つながったときに読み直す
-  void comments.refreshChat().catch(() => {});
+  void comments.refreshConversation().catch(() => {});
 }
 
 /** @returns 開いて出したか */
@@ -467,7 +469,7 @@ function connect(): void {
     (event) => void showChange(JSON.parse(event.data)),
   );
   changes.addEventListener("comments", refreshComments);
-  changes.addEventListener("chat", refreshChat);
+  changes.addEventListener("chat", refreshConversation);
   changes.addEventListener("workspaces", refreshFiles);
   changes.addEventListener("error", () => {
     disconnected = true;
@@ -477,7 +479,7 @@ function connect(): void {
     if (disconnected) showNotice("");
     disconnected = false;
     refreshComments();
-    refreshChat();
+    refreshConversation();
     refreshFiles();
     void request<OpenedDocument[]>("/documents").then((documents) => {
       const current = documents.find(({ id }) => id === viewer.document?.id);
