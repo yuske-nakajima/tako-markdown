@@ -21,6 +21,8 @@ const RESTORE_AFTER_MS = 3000;
 interface Loaded {
   document: OpenedDocument;
   frame: HTMLIFrameElement;
+  /** 枠の中の Markdown だけが知る値。HTML の文書では空。 */
+  key: string;
   top: number;
   /** 目次を出せるか。 */
   toc: boolean;
@@ -177,7 +179,11 @@ export class Viewer {
     const replaced = this.#loading;
     const top =
       this.#shown?.document.id === document.id ? this.#shown.top : from;
-    const frame = this.#createFrame(document, top);
+    const key =
+      document.kind === "markdown"
+        ? crypto.getRandomValues(new Uint32Array(4)).join("-")
+        : "";
+    const frame = this.#createFrame(document, top, key);
     let markReady = () => {};
     let markFailed = (_code: string) => {};
     const ready = new Promise<void>((resolve, reject) => {
@@ -192,6 +198,7 @@ export class Viewer {
     const loaded: Loaded = {
       document,
       frame,
+      key,
       top,
       toc: false,
       intact: true,
@@ -210,7 +217,11 @@ export class Viewer {
     return loaded.shown;
   }
 
-  #createFrame(document: OpenedDocument, top: number): HTMLIFrameElement {
+  #createFrame(
+    document: OpenedDocument,
+    top: number,
+    key: string,
+  ): HTMLIFrameElement {
     const frame = window.document.createElement("iframe");
     frame.title = document.name;
     // allow-same-origin を足すと、文書のスクリプトがプラグインの操作を呼べるようになる
@@ -222,6 +233,8 @@ export class Viewer {
     url.searchParams.set("v", document.version);
     if (this.#theme) url.searchParams.set("theme", this.#theme);
     if (top > 0) url.searchParams.set("top", String(Math.round(top)));
+    // # の後ろは、枠が別のページへ移っても、移った先に伝わらない
+    url.hash = key;
     frame.src = url.href;
     frame.className = "loading";
     return frame;
@@ -330,13 +343,13 @@ export class Viewer {
 
   /**
    * 届いた選択が、利用者のものか。
-   * 長く引きずると、選び終わる前に操作の直後ではなくなる。スクリプトの動かない Markdown では、それでも受ける。
+   * 長く引きずると、選び終わる前に操作の直後ではなくなる。Markdown では、文書のスクリプトが動かないので、
+   * 枠が別のページへ移っていないことだけを確かめる。
    */
-  #isChosen({ document, intact }: Loaded): boolean {
-    return (
-      navigator.userActivation.isActive ||
-      (document.kind === "markdown" && intact)
-    );
+  #isChosen(loaded: Loaded, key: string): boolean {
+    return loaded.document.kind === "markdown"
+      ? key === loaded.key
+      : navigator.userActivation.isActive;
   }
 
   #receive(event: MessageEvent): void {
@@ -384,7 +397,7 @@ export class Viewer {
         if (from === this.#shown)
           this.#events.onSelect(
             from.document,
-            this.#isChosen(from) ? message.selected : null,
+            this.#isChosen(from, message.key) ? message.selected : null,
           );
         break;
       case "tako-markdown:open-thread":

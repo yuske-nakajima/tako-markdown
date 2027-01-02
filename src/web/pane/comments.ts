@@ -56,7 +56,7 @@ export interface CommentsHost {
   onFiles(files: CommentedFile[]): void;
   onOpen(): void;
   /** 出している文書の、会話を始めたことのあるフォルダーが変わったとき。 */
-  onFolder(folder: string | null): void;
+  onFolder(path: string, folder: string | null): void;
 }
 
 /** スレッドの表示。書きかけの返信を残すため、更新のたびに作り直すのは中身だけにする。 */
@@ -120,7 +120,7 @@ export class CommentsPanel {
     this.#conversation = new Conversation({
       notice: (text) => host.notice(text),
       fail: (error) => this.#fail(error),
-      onFolder: (folder) => host.onFolder(folder),
+      onFolder: (path, folder) => host.onFolder(path, folder),
     });
     this.#seen = new IntersectionObserver((entries) => {
       if (entries.some(({ isIntersecting }) => isIntersecting))

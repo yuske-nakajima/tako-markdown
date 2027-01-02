@@ -307,7 +307,7 @@ const comments = new CommentsPanel(find<HTMLElement>("#comments"), talkButton, {
   openLink: openExternal,
   notice: showNotice,
   onFiles: (commented) => files.setComments(commented),
-  onFolder: (folder) => viewing.setFolder(folder),
+  onFolder: (path, folder) => viewing.setFolder(path, folder),
   onOpen: () => {
     if (spacious.matches) return;
     showFiles(false);

@@ -241,6 +241,13 @@ function firstTheme(): ThemeName {
   return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
+/** 枠の URL の # の後ろにある、ペインから受け取った値。読んだら消し、文書の中の場所と混ざらないようにする。 */
+function takeKey(): string {
+  const key = location.hash.slice(1);
+  if (key) history.replaceState(null, "", location.href.split("#")[0]);
+  return key;
+}
+
 async function start(): Promise<void> {
   const { takoError } = document.documentElement.dataset;
   if (takoError !== undefined) {
@@ -262,7 +269,7 @@ async function start(): Promise<void> {
       })
     : null;
   if (isMarkdown) setUpCode(messages);
-  const comments = setUpComments(messages, send);
+  const comments = setUpComments(messages, send, isMarkdown ? takeKey() : "");
   comments.setTheme(firstTheme());
   const finder = setUpFind((range) => {
     diagrams.close();

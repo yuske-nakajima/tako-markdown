@@ -16,7 +16,10 @@ export class Viewing {
   #passage: OpenedDocument | null = null;
   #document: OpenedDocument | null = null;
   #isPointed = false;
+  /** 利用者の文書の、会話を始めたことのあるフォルダー。 */
   #folder: string | null = null;
+  /** 最後に届いた、出している文書か出そうとしている文書のフォルダー。 */
+  #latest: { path: string; folder: string | null } | null = null;
   #reported = "";
 
   /** @param onWork 利用者が、出している文書の中を使ったとき */
@@ -66,9 +69,12 @@ export class Viewing {
     this.#send();
   }
 
-  /** 会話を始めたことのあるフォルダー。ほかの場所は、利用者が確かめるまで、会話を始める先として勧めない。 */
-  setFolder(folder: string | null): void {
-    this.#folder = folder;
+  /**
+   * 文書の、会話を始めたことのあるフォルダー。ほかの場所は、利用者が確かめるまで、会話を始める先として勧めない。
+   * Claude が開いた文書のものは、利用者が使うまで知らせない。
+   */
+  setFolder(path: string, folder: string | null): void {
+    this.#latest = { path, folder };
     this.#send();
   }
 
@@ -87,6 +93,12 @@ export class Viewing {
   }
 
   #send(): void {
+    if (
+      this.#latest &&
+      !this.#isPointed &&
+      this.#latest.path === this.#document?.path
+    )
+      this.#folder = this.#latest.folder;
     const viewing = { cwd: this.#folder, selection: this.#attached };
     const reported = JSON.stringify(viewing);
     if (reported === this.#reported) return;

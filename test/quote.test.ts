@@ -23,7 +23,11 @@ it("文書の枠から届いた引用の、形と長さを確かめる", () => {
 
 it("文書の枠から届いた選択は、外した知らせか、正しい形だけを受ける", () => {
   const check = (value: unknown) =>
-    isFromDocument({ type: "tako-markdown:selection", selected: value });
+    isFromDocument({
+      type: "tako-markdown:selection",
+      selected: value,
+      key: "",
+    });
   expect(check(null)).toBe(true);
   expect(check(selected)).toBe(true);
   expect(check(undefined)).toBe(false);

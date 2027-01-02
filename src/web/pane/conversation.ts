@@ -14,8 +14,8 @@ const EMPTY: ConversationView = { session: null, state: "idle", folder: null };
 export interface ConversationHost {
   notice(text: string): void;
   fail(error: unknown): void;
-  /** 出している文書の、会話を始めたことのあるフォルダーが変わったとき。 */
-  onFolder(folder: string | null): void;
+  /** 文書の、会話を始めたことのあるフォルダーを読んだとき。 */
+  onFolder(path: string, folder: string | null): void;
 }
 
 /** コメントに答える、文書ごとの会話。様子を出し、コメントを送る。 */
@@ -36,8 +36,9 @@ export class Conversation {
 
   /** 出している文書が変わったら、その文書の会話に切り替える。 */
   async show(document: OpenedDocument | null): Promise<void> {
-    if (document?.path !== this.#document?.path) this.#set(EMPTY);
+    const isNew = document?.path !== this.#document?.path;
     this.#document = document;
+    if (isNew) this.#set(EMPTY);
     await this.refresh();
   }
 
@@ -95,9 +96,8 @@ export class Conversation {
   }
 
   #set(view: ConversationView): void {
-    const { folder } = this.#view;
     this.#view = view;
-    if (view.folder !== folder) this.#host.onFolder(view.folder);
+    if (this.#document) this.#host.onFolder(this.#document.path, view.folder);
     this.#draw();
   }
 

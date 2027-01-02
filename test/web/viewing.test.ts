@@ -152,14 +152,46 @@ describe("文書を描き直したとき", () => {
   });
 });
 
-it("会話を始めたことのあるフォルダーを知らせ、同じものは知らせ直さない", () => {
-  viewing.open(a, byUser);
-  viewing.setFolder("/work");
-  expect(report).toHaveBeenLastCalledWith({
-    cwd: "/work",
-    selection: expect.objectContaining({ label: "a.md" }),
+describe("会話を始めたことのあるフォルダー", () => {
+  const cwd = () => report.mock.lastCall?.[0].cwd ?? null;
+
+  it("知らせ、同じものは知らせ直さない", () => {
+    viewing.open(a, byUser);
+    viewing.setFolder(a.path, "/work");
+    expect(cwd()).toBe("/work");
+    expect(label()).toBe("a.md");
+    const { length } = report.mock.calls;
+    viewing.setFolder(a.path, "/work");
+    expect(report).toHaveBeenCalledTimes(length);
   });
-  const { length } = report.mock.calls;
-  viewing.setFolder("/work");
-  expect(report).toHaveBeenCalledTimes(length);
+
+  it("文書を出し終える前に届いても、出たときに合わせる", () => {
+    viewing.open(a, byUser);
+    viewing.setFolder(a.path, "/work");
+    viewing.setFolder(b.path, "/other");
+    expect(cwd()).toBe("/work");
+    viewing.open(b, byUser);
+    expect(cwd()).toBe("/other");
+  });
+
+  it("Claude が別の文書を開いても、利用者の文書のものを残す", () => {
+    viewing.open(a, byUser);
+    viewing.setFolder(a.path, "/work");
+    viewing.select(a, passage);
+    viewing.setFolder(b.path, null);
+    viewing.open(b, byClaude);
+    viewing.setFolder(b.path, "/other");
+    expect(cwd()).toBe("/work");
+    expect(label()).toBe("a.md Line 3");
+  });
+
+  it("Claude が開いた文書を利用者が使ったら、その文書のものにする", () => {
+    viewing.open(a, byUser);
+    viewing.setFolder(a.path, "/work");
+    viewing.open(b, byClaude);
+    viewing.setFolder(b.path, "/other");
+    viewing.work();
+    expect(cwd()).toBe("/other");
+    expect(label()).toBe("b.md");
+  });
 });

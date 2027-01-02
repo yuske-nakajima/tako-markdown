@@ -22,10 +22,14 @@ export interface DocumentComments {
   rangeOf(id: string): Range | null;
 }
 
-/** 選んだ文章への操作と、コメントのある文章の印を出す。 */
+/**
+ * 選んだ文章への操作と、コメントのある文章の印を出す。
+ * @param key 選択の知らせに添える、ペインから受け取った値
+ */
 export function setUpComments(
   labels: SelectionLabels,
   send: (message: FromDocument) => void,
+  key: string,
 ): DocumentComments {
   const registry = globalThis.CSS?.highlights;
   const sheet = new CSSStyleSheet();
@@ -80,7 +84,7 @@ export function setUpComments(
     const next = JSON.stringify(selected);
     if (next === reported) return;
     reported = next;
-    send({ type: "tako-markdown:selection", selected });
+    send({ type: "tako-markdown:selection", selected, key });
   };
   /** 閉じたあとは、選び直すまで出さない。 */
   let place: ReturnType<typeof placeOfRange> = null;

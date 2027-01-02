@@ -23,7 +23,7 @@ function select(text: string): void {
 vi.useFakeTimers();
 // jsdom は、範囲の大きさを測れない
 Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
-setUpComments(messages, send);
+setUpComments(messages, send, "key");
 
 beforeEach(() => {
   document.getSelection()?.removeAllRanges();
