@@ -1,0 +1,28 @@
+body {
+  display: block;
+  height: auto;
+  padding: var(--tako-space-lg);
+  overflow: auto;
+}
+
+.sample {
+  position: relative;
+  margin: var(--tako-space-lg) 0;
+}
+
+.sample h2 {
+  margin: 0 0 var(--tako-space-sm);
+  font-size: var(--tako-font-size-md);
+}
+
+.sample :is(#files, #comments) {
+  position: static;
+  width: 360px;
+  height: 440px;
+  border: 1px solid var(--tako-color-border);
+}
+
+.sample .markdown {
+  margin: 0;
+  border: 1px solid var(--tako-color-border);
+}

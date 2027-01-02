@@ -85,7 +85,6 @@ body {
 
 .markdown :not(pre) > code {
   padding: 2px var(--tako-space-xs);
-  border-radius: var(--tako-radius-sm);
   background: var(--tako-color-surface);
 }
 
@@ -93,7 +92,6 @@ body {
   position: relative;
   padding: var(--tako-space-lg);
   overflow: auto;
-  border-radius: var(--tako-radius-md);
   background: var(--tako-color-surface);
   overflow-wrap: normal;
 }
@@ -138,7 +136,7 @@ body {
   min-width: 32px;
   min-height: 32px;
   border: 1px solid var(--tako-color-border);
-  border-radius: var(--tako-radius-sm);
+  border-radius: var(--tako-radius-button);
   background: var(--tako-color-surface);
   color: var(--tako-color-text);
   font: var(--tako-font-size-lg) / 1 var(--tako-font-sans);
@@ -162,7 +160,7 @@ body {
   width: 100%;
   min-height: 32px;
   border: 0;
-  border-radius: var(--tako-radius-sm);
+  border-radius: 0;
   background: none;
   color: var(--tako-color-text-muted);
   font: inherit;
@@ -179,7 +177,7 @@ body {
   min-width: 32px;
   min-height: 32px;
   border: 1px solid var(--tako-color-border);
-  border-radius: var(--tako-radius-sm);
+  border-radius: var(--tako-radius-button);
   background: var(--tako-color-surface);
   color: var(--tako-color-text);
   font: var(--tako-font-size-lg) / 1 var(--tako-font-sans);
@@ -241,7 +239,7 @@ body {
   min-height: 28px;
   padding: 0 var(--tako-space-sm);
   border: 1px solid var(--tako-color-border);
-  border-radius: var(--tako-radius-sm);
+  border-radius: var(--tako-radius-button);
   background: var(--tako-color-surface);
   color: var(--tako-color-text);
   font: var(--tako-font-size-sm) / 1 var(--tako-font-sans);

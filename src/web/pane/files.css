@@ -17,7 +17,6 @@ svg[data-icon="more"] {
 :is(#find, #files) :is(input, textarea, button) {
   box-sizing: border-box;
   border: 1px solid var(--tako-color-border);
-  border-radius: var(--tako-radius-sm);
   background: var(--tako-color-background);
   color: inherit;
   font: inherit;
@@ -29,6 +28,7 @@ svg[data-icon="more"] {
 }
 
 :is(#find, #files) button {
+  border-radius: var(--tako-radius-button);
   cursor: pointer;
 }
 
@@ -105,7 +105,6 @@ svg[data-icon="more"] {
   align-items: center;
   padding-left: var(--tako-space-sm);
   border: 1px dashed var(--tako-color-border);
-  border-radius: var(--tako-radius-sm);
   font-size: var(--tako-font-size-sm);
 }
 
@@ -140,7 +139,6 @@ svg[data-icon="more"] {
   display: flex;
   align-items: center;
   padding-left: calc(var(--depth, 0) * 14px);
-  border-radius: var(--tako-radius-sm);
 }
 
 #files .row:hover {
@@ -172,6 +170,7 @@ svg[data-icon="more"] {
 }
 
 #files .open {
+  border-radius: 0;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -244,6 +243,7 @@ svg[data-icon="more"] {
 }
 
 #files .results .line {
+  border-radius: 0;
   display: flex;
   gap: var(--tako-space-sm);
   min-height: 24px;
@@ -293,14 +293,6 @@ svg[data-icon="more"] {
 
 #files .tabs button + button {
   border-left: 0;
-}
-
-#files .tabs button:first-child {
-  border-radius: var(--tako-radius-sm) 0 0 var(--tako-radius-sm);
-}
-
-#files .tabs button:last-child {
-  border-radius: 0 var(--tako-radius-sm) var(--tako-radius-sm) 0;
 }
 
 #files .tabs button[aria-pressed="true"] {

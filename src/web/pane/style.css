@@ -10,25 +10,25 @@ body {
   line-height: var(--tako-line-height-normal);
 }
 
-body > header:not([hidden]) {
+:is(body > header, .toolbar) {
   display: flex;
   gap: var(--tako-space-xs);
   padding: var(--tako-space-sm);
   border-bottom: 1px solid var(--tako-color-border);
 }
 
-body > header button {
+:is(body > header, .toolbar) button {
   min-width: 32px;
   min-height: 32px;
   border: 1px solid var(--tako-color-border);
-  border-radius: var(--tako-radius-sm);
+  border-radius: var(--tako-radius-button);
   background: none;
   color: inherit;
   font: inherit;
   cursor: pointer;
 }
 
-body > header button[aria-pressed="true"] {
+:is(body > header, .toolbar) button[aria-pressed="true"] {
   border-color: var(--tako-color-brand);
   color: var(--tako-color-brand);
 }
@@ -40,7 +40,6 @@ select {
   min-height: 32px;
   padding: 0 var(--tako-space-sm);
   border: 1px solid var(--tako-color-border);
-  border-radius: var(--tako-radius-sm);
   background: var(--tako-color-surface);
   color: inherit;
   font: inherit;
@@ -121,7 +120,6 @@ iframe.loading {
   right: -3px;
   width: 10px;
   height: 10px;
-  border-radius: var(--tako-radius-full);
   background: var(--tako-color-danger);
   content: "";
 }
@@ -143,13 +141,13 @@ iframe.loading {
 
 #comments :is(button, textarea) {
   border: 1px solid var(--tako-color-border);
-  border-radius: var(--tako-radius-sm);
   background: var(--tako-color-background);
   color: inherit;
   font: inherit;
 }
 
 #comments button {
+  border-radius: var(--tako-radius-button);
   min-height: 28px;
   padding: 0 var(--tako-space-sm);
   cursor: pointer;
@@ -184,7 +182,7 @@ iframe.loading {
   overflow: auto;
 }
 
-#comments .status {
+#comments .status:not([hidden]) {
   display: flex;
   gap: var(--tako-space-sm);
   align-items: center;
@@ -217,7 +215,6 @@ iframe.loading {
   align-items: center;
   margin-bottom: var(--tako-space-sm);
   padding: var(--tako-space-sm);
-  border-radius: var(--tako-radius-sm);
   background: var(--tako-color-background);
 }
 
@@ -229,7 +226,6 @@ iframe.loading {
   margin-bottom: var(--tako-space-sm);
   padding: var(--tako-space-sm);
   border: 1px solid var(--tako-color-border);
-  border-radius: var(--tako-radius-md);
   background: var(--tako-color-background);
 }
 
@@ -321,7 +317,6 @@ iframe.loading {
 
 #comments .reply pre {
   padding: var(--tako-space-sm);
-  border-radius: var(--tako-radius-sm);
   background: var(--tako-color-surface);
 }
 
@@ -338,7 +333,6 @@ iframe.loading {
   display: block;
   max-width: 100%;
   margin-top: var(--tako-space-xs);
-  border-radius: var(--tako-radius-sm);
 }
 
 #comments .delivery {
@@ -383,7 +377,6 @@ iframe.loading {
 #comments .thumbnails img {
   display: block;
   height: 56px;
-  border-radius: var(--tako-radius-sm);
 }
 
 #comments .thumbnails button {
@@ -419,6 +412,7 @@ iframe.loading {
 }
 
 #comments .file {
+  border-radius: 0;
   display: flex;
   flex: 1;
   gap: var(--tako-space-sm);
