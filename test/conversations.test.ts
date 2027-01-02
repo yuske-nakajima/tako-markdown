@@ -1,5 +1,5 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type {
@@ -8,10 +8,11 @@ import type {
   PluginEventBody,
 } from "@yuske-nakajima/tako-plugin-kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { chatMessage, commentMessage, readMessage } from "../src/agent.js";
-import type { Thread } from "../src/comments.js";
 import { Conversations, conversationOf } from "../src/conversations.js";
 import { isTakoRunning } from "../src/data-directory.js";
+import { readTitle } from "../src/document-text.js";
+
+vi.mock("../src/document-text.js", { spy: true });
 
 const KEY = "/work/plan.md";
 let root: string;
@@ -61,14 +62,9 @@ const says = (text: string): PluginEventBody => ({
   text,
   images: 0,
 });
-const texts = async () =>
-  (await conversations.view(KEY)).entries.map((entry) =>
-    entry.kind === "assistant"
-      ? entry.html.trim()
-      : entry.kind === "user"
-        ? entry.text
-        : `${entry.name} ${entry.detail} ${entry.state}`,
-  );
+const tool = { kind: "tool", toolUseId: "u1", name: "Bash" } as const;
+const asks: PluginEventBody = { ...tool, event: "waiting" };
+const stateOf = async (key = KEY) => (await conversations.view(key)).state;
 
 describe("Conversations", () => {
   it("結び付ける前に届いたイベントを、結び付けたときに読む", async () => {
@@ -76,62 +72,139 @@ describe("Conversations", () => {
     for (const item of backlog) await conversations.receive(item);
     expect(readEvents).not.toHaveBeenCalled();
     await conversations.link(KEY, "s1");
-    expect(await texts()).toEqual(["<p>a</p>"]);
-    expect((await conversations.view(KEY)).state).toBe("working");
+    expect(await stateOf()).toBe("working");
     await conversations.receive(event(3, ended));
-    expect((await conversations.view(KEY)).state).toBe("idle");
+    expect(await stateOf()).toBe("idle");
   });
 
   it("重なったイベントを捨て、飛んだ分を読み直す", async () => {
     await conversations.link(KEY, "s1");
-    await conversations.receive(event(1, says("a")));
-    await conversations.receive(event(1, says("a")));
-    backlog = [event(2, says("b")), event(3, says("c")), event(4, says("d"))];
-    await conversations.receive(event(3, says("c")));
-    await conversations.receive(event(4, says("d")));
-    expect(await texts()).toEqual([
-      "<p>a</p>",
-      "<p>b</p>",
-      "<p>c</p>",
-      "<p>d</p>",
-    ]);
+    await conversations.receive(event(1, started));
+    await conversations.receive(event(2, ended));
+    await conversations.receive(event(1, started));
+    expect(await stateOf()).toBe("idle");
+    backlog = [event(3, started), event(4, asks), event(5, says("a"))];
+    await conversations.receive(event(5, says("a")));
+    expect(await stateOf()).toBe("waiting");
   });
 
   it("tako を起動し直して番号が 1 に戻っても受け取る", async () => {
     await conversations.link(KEY, "s1");
-    await conversations.receive(event(1, says("a")));
-    await conversations.receive(event(2, says("b")));
-    await conversations.receive(event(1, says("c"), { instance: "t2" }));
-    expect(await texts()).toEqual(["<p>a</p>", "<p>b</p>", "<p>c</p>"]);
+    await conversations.receive(event(1, started));
+    await conversations.receive(event(2, ended));
+    await conversations.receive(event(1, started, { instance: "t2" }));
+    expect(await stateOf()).toBe("working");
   });
 
-  it("ツールの引数、許可待ち、結果を 1 つにまとめる", async () => {
+  it("許可を待っているツールが残る間は、許可待ちにする", async () => {
     await conversations.link(KEY, "s1");
-    const tool = { kind: "tool", toolUseId: "u1", name: "Read" } as const;
+    const other = { ...tool, toolUseId: "u2" };
     await conversations.receive(event(1, { ...tool, event: "started" }));
-    await conversations.receive(
-      event(2, {
-        kind: "tool-input",
-        toolUseId: "u1",
-        input: { file_path: KEY },
-      }),
-    );
-    await conversations.receive(event(3, { ...tool, event: "waiting" }));
-    expect((await conversations.view(KEY)).state).toBe("waiting");
-    expect(await texts()).toEqual([`Read ${KEY} waiting`]);
+    expect(await stateOf()).toBe("working");
+    await conversations.receive(event(2, asks));
+    await conversations.receive(event(3, { ...other, event: "waiting" }));
     await conversations.receive(
       event(4, { ...tool, event: "ended", result: "denied" }),
     );
-    expect((await conversations.view(KEY)).state).toBe("working");
-    expect(await texts()).toEqual([`Read ${KEY} denied`]);
+    expect(await stateOf()).toBe("waiting");
+    await conversations.receive(
+      event(5, { ...other, event: "ended", result: "success" }),
+    );
+    expect(await stateOf()).toBe("working");
+  });
+
+  it("返事の途中で考えや文の区間が終わっても、状態を変えない", async () => {
+    await conversations.link(KEY, "s1");
+    const section: PluginEventBody = {
+      kind: "turn",
+      event: "section",
+      section: "thinking",
+      startedAt: 1,
+      endedAt: 2,
+    };
+    await conversations.receive(event(1, started));
+    await conversations.receive(event(2, section));
+    expect(await stateOf()).toBe("working");
+    await conversations.receive(event(3, asks));
+    await conversations.receive(event(4, section));
+    expect(await stateOf()).toBe("waiting");
+  });
+
+  it("様子を見るときと結び付けるときは、文書の中身を読まない", async () => {
+    vi.mocked(readTitle).mockClear();
+    await conversations.link(KEY, "s1");
+    await conversations.view(KEY);
+    expect(readTitle).not.toHaveBeenCalled();
+  });
+
+  it("答えないまま返事が終わった許可を、次の返事に持ち越さない", async () => {
+    await conversations.link(KEY, "s1");
+    await conversations.receive(event(1, started));
+    await conversations.receive(event(2, asks));
+    await conversations.receive(event(3, ended));
+    await conversations.receive(event(4, started));
+    expect(await stateOf()).toBe("working");
+  });
+
+  it("イベントが届かない会話でも、残っていた文を消し、待っている許可は残す", async () => {
+    const file = path.join(root, "conversations/s9.json");
+    const broken = path.join(root, "conversations/s8.json");
+    await mkdir(path.dirname(file), { recursive: true });
+    const cursor = { instance: "t1", url: "http://127.0.0.1:1", seq: 1 };
+    const waiting = { kind: "tool", id: "u1", state: "waiting" };
+    await writeFile(
+      file,
+      JSON.stringify({
+        version: 1,
+        cursor,
+        isWorking: true,
+        entries: [{ kind: "user", at: 1, text: "secret" }, waiting],
+      }),
+    );
+    await writeFile(broken, "{");
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await conversations.forgetMessages();
+    expect(error).toHaveBeenCalledOnce();
+    error.mockRestore();
+    expect(JSON.parse(await readFile(file, "utf8"))).toEqual({
+      version: 1,
+      cursor,
+      isWorking: true,
+      entries: [waiting],
+    });
+    expect(await readFile(broken, "utf8")).toBe("{");
+  });
+
+  it("会話の記録がまだなくても、文を消す処理は失敗しない", async () => {
+    await expect(conversations.forgetMessages()).resolves.toBeUndefined();
+  });
+
+  it("会話の文を残さず、残っていた文も消す", async () => {
+    await conversations.link(KEY, "s1");
+    const file = path.join(root, "conversations/s1.json");
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(
+      file,
+      JSON.stringify({
+        version: 1,
+        cursor: { instance: "t1", url: "http://127.0.0.1:1", seq: 1 },
+        isWorking: false,
+        entries: [
+          { kind: "assistant", at: 1, text: "secret" },
+          { kind: "tool", at: 1, id: "u0", name: "Bash", state: "success" },
+        ],
+      }),
+    );
+    await conversations.receive(event(2, says("secret")));
+    expect(await stateOf()).toBe("idle");
+    expect(await readFile(file, "utf8")).not.toContain("secret");
   });
 
   describe("サーバーを起動し直したとき", () => {
-    const tool = { kind: "tool", toolUseId: "u1", name: "Bash" } as const;
     const waiting = [
       event(1, started),
       event(2, { ...tool, event: "started" }),
-      event(3, { ...tool, event: "waiting" }),
+      event(3, asks),
     ];
     beforeEach(async () => {
       await conversations.link(KEY, "s1");
@@ -141,8 +214,7 @@ describe("Conversations", () => {
     });
 
     it("同じ tako が動いていれば、許可待ちのまま続ける", async () => {
-      expect((await conversations.view(KEY)).state).toBe("waiting");
-      expect(await texts()).toEqual(["Bash  waiting"]);
+      expect(await stateOf()).toBe("waiting");
       expect(readEvents).toHaveBeenCalledTimes(1);
     });
 
@@ -151,19 +223,18 @@ describe("Conversations", () => {
         event(4, { ...tool, event: "ended", result: "success" }),
         event(5, ended),
       );
-      expect((await conversations.view(KEY)).state).toBe("idle");
-      expect(await texts()).toEqual(["Bash  success"]);
+      expect(await stateOf()).toBe("idle");
     });
 
     it("読み直しに失敗したら、次の機会に読み直す", async () => {
       readEvents.mockRejectedValueOnce(new Error("timeout"));
-      expect((await conversations.view(KEY)).state).toBe("idle");
-      expect((await conversations.view(KEY)).state).toBe("waiting");
+      expect(await stateOf()).toBe("idle");
+      expect(await stateOf()).toBe("waiting");
     });
 
     it("覚えていた tako が動いていなければ、呼ばずに中断にする", async () => {
       isRunning.mockResolvedValueOnce(false);
-      expect((await conversations.view(KEY)).state).toBe("idle");
+      expect(await stateOf()).toBe("idle");
       expect(readEvents).not.toHaveBeenCalled();
     });
 
@@ -174,13 +245,12 @@ describe("Conversations", () => {
       conversations.watch(listener);
       await conversations.receive(last);
       expect(listener).toHaveBeenCalled();
-      expect((await conversations.view(KEY)).state).toBe("idle");
+      expect(await stateOf()).toBe("idle");
     });
 
     it("tako も止まっていたら、中断にする", async () => {
       readEvents.mockResolvedValueOnce({ events: [], missed: true });
-      expect((await conversations.view(KEY)).state).toBe("idle");
-      expect(await texts()).toEqual(["Bash  stopped"]);
+      expect(await stateOf()).toBe("idle");
     });
   });
 
@@ -214,31 +284,41 @@ describe("Conversations", () => {
     });
   });
 
-  it("文書の会話でないセッションの中身は残さない", async () => {
+  it("会話を始めたことのあるフォルダーだけを返す", async () => {
+    const folderOf = async (key: string) =>
+      (await conversations.view(key)).folder;
+    expect(await folderOf(KEY)).toBeNull();
     await conversations.link(KEY, "s1");
-    await conversations.receive(event(1, says("x"), { sessionId: "s2" }));
-    expect(await texts()).toEqual([]);
-    expect(await conversations.view("/work/other.md")).toEqual({
+    expect(await folderOf(KEY)).toBe("/work");
+    expect(await folderOf("/work/other.md")).toBe("/work");
+    expect(await folderOf("/elsewhere/a.md")).toBeNull();
+  });
+
+  it("文書の会話でないセッションのことは出さない", async () => {
+    await conversations.link(KEY, "s1");
+    await conversations.receive(event(1, started, { sessionId: "s2" }));
+    expect(await stateOf()).toBe("idle");
+    expect(await conversations.view("/elsewhere/a.md")).toEqual({
       session: null,
       state: "idle",
-      entries: [],
+      folder: null,
     });
   });
 
   it("別のセッションで始め直したら、前の様子を消す", async () => {
     await conversations.link(KEY, "s1");
-    await conversations.receive(event(1, says("a")));
+    await conversations.receive(event(1, asks));
     await conversations.link(KEY, "s2");
-    expect(await texts()).toEqual([]);
-    await conversations.receive(event(1, says("b"), { sessionId: "s2" }));
-    expect(await texts()).toEqual(["<p>b</p>"]);
+    expect(await stateOf()).toBe("idle");
+    await conversations.receive(event(1, started, { sessionId: "s2" }));
+    expect(await stateOf()).toBe("working");
   });
 
-  it("読み直せなくても、届いたイベントは残す", async () => {
+  it("読み直せなくても、届いたイベントは受け取る", async () => {
     await conversations.link(KEY, "s1");
     readEvents.mockRejectedValueOnce(new Error("gone"));
-    await conversations.receive(event(5, says("e")));
-    expect(await texts()).toEqual(["<p>e</p>"]);
+    await conversations.receive(event(5, asks));
+    expect(await stateOf()).toBe("waiting");
   });
 });
 
@@ -268,44 +348,5 @@ describe("conversationOf", () => {
     // worktree では、.git がファイルになる
     await writeFile(path.join(root, "repo/.git"), "gitdir: x");
     expect((await conversationOf(key)).cwd).toBe(path.join(root, "repo"));
-  });
-});
-
-describe("readMessage", () => {
-  it("入力欄の文から、書いたものと画像の数を取り出す", () => {
-    expect(readMessage(chatMessage(KEY, "a\n\nb", ["/x/1.png"]))).toEqual({
-      text: "a\n\nb",
-      images: 1,
-    });
-  });
-
-  it("コメントの文から、書いたものとスレッドを取り出す", () => {
-    const thread: Thread = {
-      id: "ab12",
-      path: KEY,
-      anchor: { exact: "Comment: 引用\n次", prefix: "", suffix: "" },
-      resolved: false,
-      createdAt: 1,
-      comments: [
-        {
-          id: "c1",
-          author: { kind: "user" },
-          body: "なぜ？\nComment: 2",
-          createdAt: 1,
-        },
-      ],
-    };
-    expect(readMessage(commentMessage(thread))).toEqual({
-      text: "なぜ？\nComment: 2",
-      images: 0,
-      thread: "ab12",
-    });
-  });
-
-  it("tako の会話で直接書いた文は、そのまま返す", () => {
-    expect(readMessage("Comment: hi")).toEqual({
-      text: "Comment: hi",
-      images: 0,
-    });
   });
 });

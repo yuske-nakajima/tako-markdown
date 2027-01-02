@@ -1,11 +1,11 @@
 import {
   listenTakoInit,
   listenTakoPoint,
+  TAKO_REFERENCE_LIMIT,
   type TakoPointRequest,
 } from "@yuske-nakajima/tako-plugin-kit";
 import type { OpenedDocument, PaneLayout } from "../../messages.js";
 import type { Place } from "../../place.js";
-import { quotation, SELECTED_LIMITS } from "../../quote.js";
 import { copyText } from "../copy.js";
 import { isFindKey } from "../find-key.js";
 import { messages } from "../language.js";
@@ -14,10 +14,12 @@ import { setUpDivider } from "./divider.js";
 import { icon } from "./dom.js";
 import { FilesPanel } from "./files.js";
 import { FindBar } from "./find-bar.js";
+import { markOf, selectionOf } from "./reference.js";
 import { reasonOf, request } from "./request.js";
 import { listenTakoLocation, setTakoLocation } from "./tako-location.js";
 import { parseStep, type Step, Trail } from "./trail.js";
 import { Viewer } from "./viewer.js";
+import { Viewing } from "./viewing.js";
 
 interface Opened {
   document: OpenedDocument;
@@ -67,6 +69,7 @@ async function refreshList(): Promise<void> {
  * 文書を開いて出す。より新しい操作が始まっていたら、何もせず null を返す。
  * 利用者の操作でないときは、履歴を増やさない。tako の画面と履歴を分け合うので、
  * 増やすと、tako が自分で積んだ履歴を戻す操作がペインに効いてしまう。
+ * @param options.pointed 利用者が選んでいない文書か。"claude" は、Claude が開くとき
  * @param options.top 別の文書を出すときの、最初の位置
  * @param options.at 出したあとに移る、文書の中の場所。なければ移らない
  */
@@ -74,9 +77,15 @@ async function display(
   open: () => Promise<Opened>,
   {
     byUser = true,
+    pointed: isPointed = false,
     top = null,
     at: returnAt = null,
-  }: { byUser?: boolean; top?: number | null; at?: string | null } = {},
+  }: {
+    byUser?: boolean;
+    pointed?: boolean | "claude";
+    top?: number | null;
+    at?: string | null;
+  } = {},
 ): Promise<Opened | null> {
   latest += 1;
   const current = latest;
@@ -86,9 +95,15 @@ async function display(
   const { path } = opened.document;
   const { fragment } = opened.place;
   const at = fragment ? `#${fragment}` : "";
+  const byClaude = isPointed === "claude";
+  // 利用者が開いた文書の中を Claude が指しても、利用者の場所のままにする
+  const pointed = byClaude
+    ? trail.step.path !== path || trail.step.pointed
+    : isPointed;
   const record = () =>
     trail[byUser ? "move" : "amend"]({
       path,
+      pointed,
       ...((at || path !== trail.step.path) && { at }),
     });
   // 読み込みを待ってから積むと、待つ間に tako が積んだ履歴の上に乗る
@@ -99,6 +114,9 @@ async function display(
     if (current === latest) stayOnShown();
     throw error;
   }
+  // より新しい操作が失敗すると、この文書が出たままになるので、出ていれば知らせる
+  if (viewer.reading?.path === path)
+    viewing.open(opened.document, { pointed, byClaude });
   if (current !== latest) return null;
   // 待つ間に、前の文書の中を移っていることがある
   if (trail.step.path !== path) record();
@@ -112,7 +130,11 @@ async function display(
 
 /** 開けなかった場所を履歴に残さず、出ている文書に合わせる。 */
 function stayOnShown(): void {
-  trail.amend({ path: viewer.document?.path ?? null, at: "" });
+  trail.amend({
+    path: viewer.document?.path ?? null,
+    at: "",
+    pointed: viewing.isPointed,
+  });
 }
 
 function openExternal(href: string): void {
@@ -148,6 +170,7 @@ async function point(
   try {
     const opened = await display(() => request<Opened>("/open", { target }), {
       byUser: false,
+      pointed: "claude",
     });
     if (!opened) return false;
     revealDocument();
@@ -231,9 +254,17 @@ async function saveTask(
   }
 }
 
+const viewing = new Viewing((path) => {
+  // 別の文書に移っている途中なら、その場所の印は変えない
+  if (trail.step.path === path && trail.step.pointed)
+    trail.amend({ pointed: false });
+});
 const viewer = new Viewer(find<HTMLElement>("#viewer"), {
   onLink: (from, href) => void openLink(from, href),
-  onJump: (path, at) => trail.move({ path, at }),
+  onJump: (path, at) => {
+    trail.move({ path, at, pointed: false });
+    viewing.work();
+  },
   onCloseToc: () => changeLayout({ toc: false }),
   onTask: saveTask,
   onShown: () => {
@@ -247,21 +278,17 @@ const viewer = new Viewer(find<HTMLElement>("#viewer"), {
     refreshComments();
   },
   onComment: (anchor) => comments.start(anchor),
-  onQuote: ({ path, kind }, selected) =>
+  onQuote: (document, selected) => {
+    const selection = selectionOf(document, selected);
     showNotice(
-      copyText(
-        quotation(
-          path,
-          // 行がわかるのは、このプラグインが描く Markdown だけ
-          kind === "markdown" ? selected : { ...selected, lines: null },
-          messages.heading,
-        ),
-      )
-        ? selected.text.length < SELECTED_LIMITS.text
-          ? messages.quoteCopied
-          : messages.quoteCut
-        : messages.copyFailed,
-    ),
+      !copyText(markOf(selection))
+        ? messages.copyFailed
+        : selection.text.length > TAKO_REFERENCE_LIMIT.text
+          ? messages.quoteCut
+          : messages.quoteCopied,
+    );
+  },
+  onSelect: (document, selected) => viewing.select(document, selected),
   onOpenThread: (id) => comments.openThread(id),
   onThreadsPlaced: (ids) => comments.setPlaced(ids),
   onFound: (result) => findBar.setResult(result),
@@ -280,6 +307,7 @@ const comments = new CommentsPanel(find<HTMLElement>("#comments"), talkButton, {
   openLink: openExternal,
   notice: showNotice,
   onFiles: (commented) => files.setComments(commented),
+  onFolder: (path, folder) => viewing.setFolder(path, folder),
   onOpen: () => {
     if (spacious.matches) return;
     showFiles(false);
@@ -358,12 +386,19 @@ async function returnTo(
     latest += 1;
     const current = latest;
     await viewer.show(shown).catch(() => {});
+    // 読み込み中の文書に戻ったときは、出るまで、前の文書が出ている
+    if (!to.pointed && viewer.reading?.path === path) viewing.work();
     if (current === latest)
       await viewer.returnTo(shown, to.at, top).catch(() => {});
     return;
   }
   try {
-    await display(() => openKnown(path), { byUser: false, top, at: to.at });
+    await display(() => openKnown(path), {
+      byUser: false,
+      pointed: to.pointed,
+      top,
+      at: to.at,
+    });
   } catch (error) {
     // code がないのは、つながらないときなど。あとで開けるので、場所を残す
     const { code } = error as { code?: string };
@@ -386,9 +421,9 @@ function refreshComments(): void {
   void comments.refresh().catch(() => {});
 }
 
-function refreshChat(): void {
+function refreshConversation(): void {
   // 読めないときは、つながったときに読み直す
-  void comments.refreshChat().catch(() => {});
+  void comments.refreshConversation().catch(() => {});
 }
 
 /** @returns 開いて出したか */
@@ -467,7 +502,7 @@ function connect(): void {
     (event) => void showChange(JSON.parse(event.data)),
   );
   changes.addEventListener("comments", refreshComments);
-  changes.addEventListener("chat", refreshChat);
+  changes.addEventListener("chat", refreshConversation);
   changes.addEventListener("workspaces", refreshFiles);
   changes.addEventListener("error", () => {
     disconnected = true;
@@ -477,7 +512,7 @@ function connect(): void {
     if (disconnected) showNotice("");
     disconnected = false;
     refreshComments();
-    refreshChat();
+    refreshConversation();
     refreshFiles();
     void request<OpenedDocument[]>("/documents").then((documents) => {
       const current = documents.find(({ id }) => id === viewer.document?.id);
@@ -520,6 +555,8 @@ async function showRecent(): Promise<void> {
     try {
       await display(() => openKnown(path), {
         byUser: false,
+        // 最後に開いた文書は、Claude が開いたものかもしれない
+        pointed: path !== asked.path || asked.pointed === true,
         at: (path === asked.path && asked.at) || null,
       });
       if (reason) showNotice(reason);

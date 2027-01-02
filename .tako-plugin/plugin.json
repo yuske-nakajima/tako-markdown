@@ -19,9 +19,7 @@
   "events": [
     "session",
     "turn",
-    "tool",
-    "tool-input",
-    "message"
+    "tool"
   ],
   "navigate": {
     "method": "markdown.navigate",

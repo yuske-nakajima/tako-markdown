@@ -1,3 +1,9 @@
+import {
+  staticVariables,
+  type ThemeName,
+  themes,
+  themeVariables,
+} from "@yuske-nakajima/tako-plugin-kit";
 import type { Selected } from "../../quote.js";
 
 export interface SelectionLabels {
@@ -10,10 +16,22 @@ export interface SelectionLabels {
 }
 
 export interface SelectionCard {
+  setTheme(theme: ThemeName): void;
   show(rect: DOMRect, place: Omit<Selected, "text">): void;
   hide(): void;
   readonly visible: boolean;
 }
+
+const declare = (variables: Record<string, string>) =>
+  Object.entries(variables)
+    .map(([name, value]) => `${name}: ${value};`)
+    .join(" ");
+
+/** HTML の文書には tako の変数がないので、カードに持たせる。 */
+const THEME = `
+  :host { ${declare({ ...staticVariables(), ...themeVariables(themes.light) })} }
+  :host([data-theme="dark"]) { ${declare(themeVariables(themes.dark))} }
+`;
 
 /** 選んだ文章への操作を出すカード。文書のスタイルが影響しないよう、別の木に置く。 */
 export function createSelectionCard(
@@ -28,24 +46,24 @@ export function createSelectionCard(
   const root = host.attachShadow({ mode: "closed" });
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(`
+    ${THEME}
     :host([hidden]) { display: none !important; }
     .card {
       box-sizing: border-box;
       width: min(280px, calc(100vw - 8px));
-      padding: 6px;
-      border: 1px solid #4b5563;
-      border-radius: 12px;
-      background: #1f2933;
-      box-shadow: 0 6px 24px rgb(0 0 0 / 0.35);
-      color: #fff;
-      font: 400 14px/1.4 system-ui, sans-serif;
+      border: 1px solid var(--tako-color-border);
+      background: var(--tako-color-background);
+      box-shadow: var(--tako-shadow-overlay);
+      color: var(--tako-color-text);
+      font: 400 var(--tako-font-size-md)/1.4 var(--tako-font-sans);
     }
     p {
       margin: 0;
-      padding: 4px 8px 6px;
+      padding: 6px 12px;
       overflow: hidden;
-      color: #cbd5e1;
-      font-size: 12px;
+      border-bottom: 1px solid var(--tako-color-border);
+      color: var(--tako-color-text-muted);
+      font-size: var(--tako-font-size-sm);
       text-overflow: ellipsis;
       white-space: nowrap;
     }
@@ -53,19 +71,23 @@ export function createSelectionCard(
       display: grid;
       grid-template-columns: 24px 1fr;
       width: 100%;
-      padding: 8px;
+      padding: 8px 12px;
       border: 0;
-      border-radius: 8px;
+      border-radius: 0;
       background: none;
       color: inherit;
       font: inherit;
       text-align: start;
       cursor: pointer;
     }
-    button:is(:hover, :focus-visible) { background: #374151; }
-    button:focus-visible { outline: 2px solid #5ec2f0; }
-    strong { font-weight: 600; }
-    small { grid-column: 2; color: #cbd5e1; font-size: 12px; }
+    button:is(:hover, :focus-visible) { background: var(--tako-color-surface); }
+    button:focus-visible { outline: 2px solid var(--tako-color-brand); outline-offset: -2px; }
+    strong { font-weight: var(--tako-font-weight-medium); }
+    small {
+      grid-column: 2;
+      color: var(--tako-color-text-muted);
+      font-size: var(--tako-font-size-sm);
+    }
   `);
   root.adoptedStyleSheets.push(sheet);
   const card = document.createElement("div");
@@ -104,6 +126,9 @@ export function createSelectionCard(
   document.documentElement.append(host);
 
   return {
+    setTheme(theme) {
+      host.dataset.theme = theme;
+    },
     get visible() {
       return !host.hidden;
     },

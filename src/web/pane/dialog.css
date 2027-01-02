@@ -1,10 +1,13 @@
 dialog :is(input, textarea, button) {
   box-sizing: border-box;
   border: 1px solid var(--tako-color-border);
-  border-radius: var(--tako-radius-sm);
   background: var(--tako-color-background);
   color: inherit;
   font: inherit;
+}
+
+dialog button {
+  border-radius: var(--tako-radius-button);
 }
 
 dialog button,
@@ -14,11 +17,10 @@ dialog button,
 
 .menu {
   margin: 0;
-  padding: var(--tako-space-xs);
+  padding: 0;
   border: 1px solid var(--tako-color-border);
-  border-radius: var(--tako-radius-md);
   background: var(--tako-color-background);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
+  box-shadow: var(--tako-shadow-overlay);
   color: inherit;
 }
 
@@ -28,7 +30,7 @@ dialog button,
   min-height: 32px;
   padding: 0 var(--tako-space-md);
   border: 0;
-  border-radius: var(--tako-radius-sm);
+  border-radius: 0;
   background: none;
   color: inherit;
   font: inherit;
@@ -42,7 +44,6 @@ dialog {
   padding: var(--tako-space-md);
   overflow: auto;
   border: 1px solid var(--tako-color-border);
-  border-radius: var(--tako-radius-md);
   background: var(--tako-color-background);
   color: inherit;
 }
@@ -119,7 +120,6 @@ dialog button.danger {
   align-items: center;
   padding: var(--tako-space-sm) var(--tako-space-md);
   border: 1px solid var(--tako-color-border);
-  border-radius: var(--tako-radius-md);
   cursor: pointer;
 }
 
@@ -157,7 +157,6 @@ dialog button.danger {
   width: 24px;
   height: 24px;
   border: 1px solid currentcolor;
-  border-radius: var(--tako-radius-full);
   content: counter(step);
 }
 

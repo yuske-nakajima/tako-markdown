@@ -5,7 +5,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { type ThemeName, themeCss } from "@yuske-nakajima/tako-plugin-kit";
-import { chatMessage, commentMessage, reviewRequest } from "./agent.js";
+import { commentMessage, reviewRequest } from "./agent.js";
 import { isAnchor } from "./anchor.js";
 import { CommentError, type CommentStore } from "./comment-store.js";
 import {
@@ -495,22 +495,6 @@ export function createHandler({
     action: string,
     body: Record<string, unknown>,
   ): Promise<object | undefined> => {
-    if (action === "compose") {
-      const key = await documentKey(requireDocument(body.document).path);
-      const images = readUploads(body.images);
-      const text = typeof body.text === "string" ? body.text.trim() : "";
-      if (text.length > COMMENT_LIMITS.body || (!text && images.length === 0))
-        throw new RequestError(400, "invalid", "文を読めません");
-      const saved = await comments.saveImages(images);
-      return conversations.address(
-        key,
-        chatMessage(
-          key,
-          text,
-          saved.map((image) => image.path),
-        ),
-      );
-    }
     if (action === "link") {
       const { key, session } = body;
       if (
@@ -648,7 +632,7 @@ export function createHandler({
         throw new RequestError(403, "forbidden", "Origin が違います");
       const body = await readBody(
         request,
-        root === "comments" || root === "chat"
+        root === "comments"
           ? MAX_COMMENT_BYTES
           : root === "workspaces"
             ? MAX_LIST_BYTES

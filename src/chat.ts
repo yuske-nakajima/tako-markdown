@@ -1,39 +1,11 @@
-/** ツールの状態。stopped は、終わりを確かめられないまま止まったもの。 */
-export type ToolState =
-  "running" | "waiting" | "success" | "error" | "denied" | "stopped";
-
-/** 文書の会話で起きたこと。 */
-export type ChatEntry =
-  | {
-      kind: "user";
-      at: number;
-      text: string;
-      images: number;
-      /** 文章へのコメントなら、そのスレッド。 */
-      thread?: string;
-    }
-  | { kind: "assistant"; at: number; text: string }
-  | {
-      kind: "tool";
-      at: number;
-      id: string;
-      name: string;
-      /** 読んだファイルや動かしたコマンドなど、引数のうち見せるもの。 */
-      detail: string;
-      state: ToolState;
-    };
-
-/** 画面に渡すもの。Claude の文だけを HTML に描く。 */
-export type ChatEntryView =
-  | Exclude<ChatEntry, { kind: "assistant" }>
-  | { kind: "assistant"; at: number; html: string };
-
-export interface ChatView {
+/** 文書ごとの会話の様子。 */
+export interface ConversationView {
   /** まだ会話がなければ null。 */
   session: string | null;
   /** waiting は、利用者の許可を待っている。 */
   state: "idle" | "working" | "waiting";
-  entries: ChatEntryView[];
+  /** 会話を始める場所。利用者がそこで会話を始めたことがなければ null。 */
+  folder: string | null;
 }
 
 /** 文書の会話に送るときに、tako に渡すもの。 */

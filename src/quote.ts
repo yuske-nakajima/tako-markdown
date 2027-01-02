@@ -35,29 +35,3 @@ export function isSelected(value: unknown): value is Selected {
     )
   );
 }
-
-/**
- * 好きな会話に貼って、その場所の話を始められる形にする。
- * @param label 「見出し」の文言
- */
-export function quotation(
-  file: string,
-  { text, lines, headings }: Selected,
-  label: string,
-): string {
-  const at = !lines
-    ? ""
-    : lines.end > lines.start
-      ? `:${lines.start}-${lines.end}`
-      : `:${lines.start}`;
-  return [
-    `${file}${at}`,
-    ...(headings.length > 0 ? [`${label}: ${headings.join(" > ")}`] : []),
-    "",
-    ...text
-      .trim()
-      .split(/\r\n|\r|\n/)
-      .map((line) => (line ? `> ${line}` : ">")),
-    "",
-  ].join("\n");
-}

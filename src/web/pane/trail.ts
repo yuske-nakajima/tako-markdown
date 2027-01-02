@@ -10,6 +10,8 @@ export interface Step {
   files: boolean;
   /** すべてのファイルの検索の文字。 */
   query: string;
+  /** 利用者が選んでいない文書か。Claude が開いたものなど。 */
+  pointed: boolean;
 }
 
 export interface TrailHost {
@@ -46,6 +48,7 @@ export function parseStep(location: string): Partial<Step> {
   if (files) step.files = files === "open";
   const query = parameters.get("q");
   if (query) step.query = query;
+  if (parameters.get("by") === "claude") step.pointed = true;
   return step;
 }
 
@@ -69,7 +72,14 @@ const newKey = (): string => crypto.randomUUID().slice(0, 8);
  * 枠の中の履歴は、tako を読み直すと戻る・進むが届かなくなるので使わない。
  */
 export class Trail {
-  #step: Step = { path: null, at: "", view: "list", files: false, query: "" };
+  #step: Step = {
+    path: null,
+    at: "",
+    view: "list",
+    files: false,
+    query: "",
+    pointed: false,
+  };
   /** 読んでいる場所の印。一覧だけを変えた履歴は、同じ印を持つ。 */
   #key = newKey();
   readonly #tops = new Map<string, number>();
@@ -97,7 +107,13 @@ export class Trail {
     if (location === this.#location()) return;
     this.leave();
     const from = this.#step;
-    this.#step = { ...from, at: "", query: "", ...parseStep(location) };
+    this.#step = {
+      ...from,
+      at: "",
+      query: "",
+      pointed: false,
+      ...parseStep(location),
+    };
     const before = this.#key;
     this.#key = new URLSearchParams(location).get("k") ?? "";
     const returning = Symbol();
@@ -161,11 +177,12 @@ export class Trail {
   }
 
   #location(): string {
-    const { path, at, view, files, query } = this.#step;
+    const { path, at, view, files, query, pointed } = this.#step;
     const values: [string, string][] = [
       ["view", view],
       ["files", files ? "open" : "closed"],
       ["k", this.#key],
+      ...(pointed ? [["by", "claude"] as [string, string]] : []),
     ];
     if (path !== null) values.unshift(["path", path]);
     // 長すぎるときに落とすものを後ろに置く

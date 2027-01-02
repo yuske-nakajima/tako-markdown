@@ -6,6 +6,9 @@ importers:
   .:
     configDependencies: {}
     packageManagerDependencies:
+      '@pnpm/exe':
+        specifier: 12.30.1
+        version: 12.30.1
       pnpm:
         specifier: 12.30.1
         version: 12.30.1
@@ -100,6 +103,11 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  '@pnpm/exe@12.30.1':
+    resolution: {integrity: sha512-gg9TBmg64n7eoOKleUX1Rp2O9DahPYCuS7gSsWy5EYuhCvKBrXm4gjt4GY3MacRzsIoKosIBP/FGC1kOMN4f2g==}
+    engines: {node: '>=18'}
+    hasBin: true
+
   pnpm@12.30.1:
     resolution: {integrity: sha512-0JdxXTt7A5M0KP4GdNvOvY/rpz0IoF2eAoATiEa0rv7PVti/gJ/KDNfnNi8o4Wy1/dX82e/9W0QmnamJXUrHqQ==}
     engines: {node: '>=18'}
@@ -155,6 +163,25 @@ snapshots:
   '@pnpm/exe.win32-x64@12.30.1':
     optional: true
 
+  '@pnpm/exe@12.30.1':
+    optionalDependencies:
+      '@pnpm/exe.android-arm64': 12.30.1
+      '@pnpm/exe.android-x64': 12.30.1
+      '@pnpm/exe.darwin-arm64': 12.30.1
+      '@pnpm/exe.darwin-x64': 12.30.1
+      '@pnpm/exe.freebsd-x64': 12.30.1
+      '@pnpm/exe.linux-arm64': 12.30.1
+      '@pnpm/exe.linux-arm64-musl': 12.30.1
+      '@pnpm/exe.linux-loong64': 12.30.1
+      '@pnpm/exe.linux-ppc64': 12.30.1
+      '@pnpm/exe.linux-riscv64': 12.30.1
+      '@pnpm/exe.linux-s390x': 12.30.1
+      '@pnpm/exe.linux-x64': 12.30.1
+      '@pnpm/exe.linux-x64-musl': 12.30.1
+      '@pnpm/exe.netbsd-x64': 12.30.1
+      '@pnpm/exe.win32-arm64': 12.30.1
+      '@pnpm/exe.win32-x64': 12.30.1
+
   pnpm@12.30.1:
     optionalDependencies:
       '@pnpm/exe.android-arm64': 12.30.1
@@ -189,8 +216,8 @@ importers:
         specifier: 2.6.0
         version: 2.6.0
       '@yuske-nakajima/tako-plugin-kit':
-        specifier: 0.8.0
-        version: 0.8.0
+        specifier: 0.11.0
+        version: 0.11.0
       entities:
         specifier: 9.0.0
         version: 9.0.0
@@ -766,8 +793,8 @@ packages:
   '@vitest/spy@5.1.2':
     resolution: {integrity: sha512-PQl0/3+p9GaY71+MHywN6oyHfLhVDD5kcbm7oNRldA2F0ExMU3S8RQdnpteJ9gFAdK5P6KCgE6LqCpUgy57KzA==}
 
-  '@yuske-nakajima/tako-plugin-kit@0.8.0':
-    resolution: {integrity: sha512-XasrgylHpTbhIeR5o27JKvM0PyrapJWwvfiZOQivkdFap93G39P5neQ/UHmIIhbPfDcnreNg87u6UbL1SjYopA==}
+  '@yuske-nakajima/tako-plugin-kit@0.11.0':
+    resolution: {integrity: sha512-KX9zWmGMNVEkC98r+zAfaNoL/Hz1XF5K9Gbr0lxd6BzyHIv/bAC2lb7RNgwuz2XtySxZ5lGCmUhvUJ1kxzrxvA==}
     engines: {node: '>=22.22.0'}
     hasBin: true
 
@@ -1860,7 +1887,7 @@ snapshots:
 
   '@vitest/spy@5.1.2': {}
 
-  '@yuske-nakajima/tako-plugin-kit@0.8.0': {}
+  '@yuske-nakajima/tako-plugin-kit@0.11.0': {}
 
   assertion-error@2.0.1: {}
 

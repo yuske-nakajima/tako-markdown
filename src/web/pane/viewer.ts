@@ -21,6 +21,8 @@ const RESTORE_AFTER_MS = 3000;
 interface Loaded {
   document: OpenedDocument;
   frame: HTMLIFrameElement;
+  /** 枠の中の Markdown だけが知る値。HTML の文書では空。 */
+  key: string;
   top: number;
   /** 目次を出せるか。 */
   toc: boolean;
@@ -51,6 +53,8 @@ export interface ViewerEvents {
   onShown(): void;
   onComment(anchor: Anchor): void;
   onQuote(document: OpenedDocument, selected: Selected): void;
+  /** 利用者が文章を選んだか、選択を外した。描き直して消えたときも、null で呼ぶ。 */
+  onSelect(document: OpenedDocument, selected: Selected | null): void;
   onOpenThread(id: string): void;
   /** 文章が見つかったコメントを、文書に出てくる順に受け取る。 */
   onThreadsPlaced(ids: string[]): void;
@@ -175,7 +179,11 @@ export class Viewer {
     const replaced = this.#loading;
     const top =
       this.#shown?.document.id === document.id ? this.#shown.top : from;
-    const frame = this.#createFrame(document, top);
+    const key =
+      document.kind === "markdown"
+        ? crypto.getRandomValues(new Uint32Array(4)).join("-")
+        : "";
+    const frame = this.#createFrame(document, top, key);
     let markReady = () => {};
     let markFailed = (_code: string) => {};
     const ready = new Promise<void>((resolve, reject) => {
@@ -190,6 +198,7 @@ export class Viewer {
     const loaded: Loaded = {
       document,
       frame,
+      key,
       top,
       toc: false,
       intact: true,
@@ -208,7 +217,11 @@ export class Viewer {
     return loaded.shown;
   }
 
-  #createFrame(document: OpenedDocument, top: number): HTMLIFrameElement {
+  #createFrame(
+    document: OpenedDocument,
+    top: number,
+    key: string,
+  ): HTMLIFrameElement {
     const frame = window.document.createElement("iframe");
     frame.title = document.name;
     // allow-same-origin を足すと、文書のスクリプトがプラグインの操作を呼べるようになる
@@ -220,6 +233,8 @@ export class Viewer {
     url.searchParams.set("v", document.version);
     if (this.#theme) url.searchParams.set("theme", this.#theme);
     if (top > 0) url.searchParams.set("top", String(Math.round(top)));
+    // # の後ろは、枠が別のページへ移っても、移った先に伝わらない
+    url.hash = key;
     frame.src = url.href;
     frame.className = "loading";
     return frame;
@@ -242,8 +257,11 @@ export class Viewer {
         await newer.shown;
       return;
     }
+    const before = this.#shown?.document;
     this.#shown?.frame.remove();
     this.#shown = loaded;
+    if (before?.id === loaded.document.id)
+      this.#events.onSelect(loaded.document, null);
     this.#loading = null;
     loaded.frame.className = "";
     // 読み込みの途中で明暗が変わっていても合わせる
@@ -323,6 +341,19 @@ export class Viewer {
     loaded.frame.contentWindow?.postMessage(message, "*");
   }
 
+  /**
+   * 届いた選択が、利用者のものか。
+   * 長く引きずると、選び終わる前に操作の直後ではなくなる。Markdown では、文書のスクリプトが動かないので、
+   * 枠が別のページへ移っていないことだけを確かめる。
+   * HTML の文書のスクリプトは選択を偽れるので、ペインのボタンではなく、文書の中を操作した直後だけ受ける。
+   */
+  #isChosen(loaded: Loaded, key: string): boolean {
+    return loaded.document.kind === "markdown"
+      ? key === loaded.key
+      : navigator.userActivation.isActive &&
+          window.document.activeElement === loaded.frame;
+  }
+
   #receive(event: MessageEvent): void {
     const from = [this.#shown, this.#loading].find(
       (loaded) => loaded && loaded.frame.contentWindow === event.source,
@@ -362,6 +393,14 @@ export class Viewer {
       case "tako-markdown:quote":
         if (from === this.#shown && navigator.userActivation.isActive)
           this.#events.onQuote(from.document, message.selected);
+        break;
+      case "tako-markdown:selection":
+        // 受け取れない選択でも、前に選んだ文章はもう選ばれていない
+        if (from === this.#shown)
+          this.#events.onSelect(
+            from.document,
+            this.#isChosen(from, message.key) ? message.selected : null,
+          );
         break;
       case "tako-markdown:open-thread":
         if (from === this.#shown && navigator.userActivation.isActive)

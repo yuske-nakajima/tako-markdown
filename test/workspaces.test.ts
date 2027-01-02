@@ -1,5 +1,6 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import {
+  chmod,
   mkdir,
   readdir,
   readFile,
@@ -10,7 +11,7 @@ import {
 } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { locateAnchor } from "../src/anchor.js";
 import { BACKUP_LIMIT } from "../src/backups.js";
 import { anchorForQuote, readDocumentText } from "../src/document-text.js";
@@ -117,6 +118,55 @@ describe("一覧", () => {
       "utf8",
     );
     expect(JSON.parse(last).workspaces.at(-1).name).toBe(`${BACKUP_LIMIT + 3}`);
+  });
+
+  it.skipIf(process.getuid?.() === 0)(
+    "控えの置き場を一覧できなくても、控えを残す",
+    async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const directory = path.join(data, "backups");
+      await store.create("a");
+      await store.create("b");
+      const before = (await readdir(directory)).length;
+      await chmod(directory, 0o300);
+      try {
+        await store.create("c");
+      } finally {
+        await chmod(directory, 0o700);
+        vi.restoreAllMocks();
+      }
+      expect(await readdir(directory)).toHaveLength(before + 1);
+    },
+  );
+
+  it.each([
+    ["同じ時刻に続けて書いても", 0],
+    ["書くたびに時計が戻っても", -60_000],
+  ])("%s、控えを書いた順に並べ、古いものから消す", async (_, step) => {
+    const start = 1_800_000_000_000;
+    vi.useFakeTimers({ toFake: ["Date"], now: start });
+    try {
+      for (let index = 0; index < BACKUP_LIMIT + 5; index += 1) {
+        vi.setSystemTime(start + index * step);
+        // 画面のサーバーと MCP は、別々のプロセスから書く
+        await new WorkspaceStore(data).create(`${index}`);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+    const directory = path.join(data, "backups");
+    const kept = (await readdir(directory)).sort();
+    const names = await Promise.all(
+      kept.map(
+        async (file) =>
+          JSON.parse(
+            await readFile(path.join(directory, file), "utf8"),
+          ).workspaces.at(-1).name,
+      ),
+    );
+    expect(names).toEqual(
+      Array.from({ length: BACKUP_LIMIT }, (_, index) => `${index + 4}`),
+    );
   });
 
   it("壊れた一覧を、空の一覧で上書きしない", async () => {
