@@ -51,6 +51,8 @@ export interface ViewerEvents {
   onShown(): void;
   onComment(anchor: Anchor): void;
   onQuote(document: OpenedDocument, selected: Selected): void;
+  /** 利用者が文章を選んだか、選択を外した。描き直して消えたときも、null で呼ぶ。 */
+  onSelect(document: OpenedDocument, selected: Selected | null): void;
   onOpenThread(id: string): void;
   /** 文章が見つかったコメントを、文書に出てくる順に受け取る。 */
   onThreadsPlaced(ids: string[]): void;
@@ -242,8 +244,11 @@ export class Viewer {
         await newer.shown;
       return;
     }
+    const before = this.#shown?.document;
     this.#shown?.frame.remove();
     this.#shown = loaded;
+    if (before?.id === loaded.document.id)
+      this.#events.onSelect(loaded.document, null);
     this.#loading = null;
     loaded.frame.className = "";
     // 読み込みの途中で明暗が変わっていても合わせる
@@ -323,6 +328,17 @@ export class Viewer {
     loaded.frame.contentWindow?.postMessage(message, "*");
   }
 
+  /**
+   * 届いた選択が、利用者のものか。
+   * 長く引きずると、選び終わる前に操作の直後ではなくなる。スクリプトの動かない Markdown では、それでも受ける。
+   */
+  #isChosen({ document, intact }: Loaded): boolean {
+    return (
+      navigator.userActivation.isActive ||
+      (document.kind === "markdown" && intact)
+    );
+  }
+
   #receive(event: MessageEvent): void {
     const from = [this.#shown, this.#loading].find(
       (loaded) => loaded && loaded.frame.contentWindow === event.source,
@@ -362,6 +378,13 @@ export class Viewer {
       case "tako-markdown:quote":
         if (from === this.#shown && navigator.userActivation.isActive)
           this.#events.onQuote(from.document, message.selected);
+        break;
+      case "tako-markdown:selection":
+        if (
+          from === this.#shown &&
+          (message.selected === null || this.#isChosen(from))
+        )
+          this.#events.onSelect(from.document, message.selected);
         break;
       case "tako-markdown:open-thread":
         if (from === this.#shown && navigator.userActivation.isActive)

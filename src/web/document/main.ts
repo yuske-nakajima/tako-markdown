@@ -1,6 +1,7 @@
 import {
   type PointingStyle,
   showTakoHighlight,
+  type ThemeName,
 } from "@yuske-nakajima/tako-plugin-kit";
 import type { FromDocument, ToDocument } from "../../messages.js";
 import type { Place } from "../../place.js";
@@ -233,6 +234,13 @@ function keepPosition(): void {
   });
 }
 
+/** 枠の URL にある明暗。なければ OS に従う。 */
+function firstTheme(): ThemeName {
+  const theme = new URLSearchParams(location.search).get("theme");
+  if (theme === "light" || theme === "dark") return theme;
+  return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
 async function start(): Promise<void> {
   const { takoError } = document.documentElement.dataset;
   if (takoError !== undefined) {
@@ -255,6 +263,7 @@ async function start(): Promise<void> {
     : null;
   if (isMarkdown) setUpCode(messages);
   const comments = setUpComments(messages, send);
+  comments.setTheme(firstTheme());
   const finder = setUpFind((range) => {
     diagrams.close();
     images?.close();
@@ -272,6 +281,7 @@ async function start(): Promise<void> {
     const message = event.data as ToDocument;
     if (message?.type === "tako-markdown:theme") {
       const root = document.documentElement;
+      comments.setTheme(message.theme);
       // HTML の文書は自分の色を持つので、Markdown だけを合わせる
       if (!isMarkdown || root.dataset.takoTheme === message.theme) return;
       root.dataset.takoTheme = message.theme;

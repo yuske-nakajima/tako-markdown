@@ -93,6 +93,8 @@ export type FromDocument =
   | { type: "tako-markdown:comment"; anchor: Anchor }
   /** 選んだ文章を、場所と一緒にコピーする。 */
   | { type: "tako-markdown:quote"; selected: Selected }
+  /** 文章を選び終わった。null は、選択を外したとき。 */
+  | { type: "tako-markdown:selection"; selected: Selected | null }
   | { type: "tako-markdown:open-thread"; id: string }
   /** 文章が見つかったコメントを、文書に出てくる順に並べたもの。 */
   | { type: "tako-markdown:threads-placed"; ids: string[] }
@@ -133,6 +135,8 @@ export function isFromDocument(value: unknown): value is FromDocument {
       return isAnchor(message.anchor);
     case "tako-markdown:quote":
       return isSelected(message.selected);
+    case "tako-markdown:selection":
+      return message.selected === null || isSelected(message.selected);
     case "tako-markdown:open-thread":
       return typeof message.id === "string";
     case "tako-markdown:threads-placed":

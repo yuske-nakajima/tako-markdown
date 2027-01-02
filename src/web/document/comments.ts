@@ -1,3 +1,4 @@
+import type { ThemeName } from "@yuske-nakajima/tako-plugin-kit";
 import type { Anchor } from "../../anchor.js";
 import type { FromDocument } from "../../messages.js";
 import { cutText } from "../../quote.js";
@@ -12,6 +13,7 @@ const SELECTION_SETTLE_MS = 200;
 const RELOCATE_MS = 1500;
 
 export interface DocumentComments {
+  setTheme(theme: ThemeName): void;
   setThreads(
     threads: Array<{ id: string; anchor: Anchor }>,
     active: string | null,
@@ -66,10 +68,25 @@ export function setUpComments(
   );
   let timer: ReturnType<typeof setTimeout> | undefined;
   let isPressed = false;
+  /** ペインに知らせた選択。 */
+  let reported = "null";
+  const report = (range: Range | null) => {
+    const selected = place &&
+      range && {
+        ...place,
+        // range の文字には、段落の間の改行が入らない
+        text: cutText(document.getSelection()?.toString() ?? ""),
+      };
+    const next = JSON.stringify(selected);
+    if (next === reported) return;
+    reported = next;
+    send({ type: "tako-markdown:selection", selected });
+  };
   /** 閉じたあとは、選び直すまで出さない。 */
   let place: ReturnType<typeof placeOfRange> = null;
   const dismiss = () => {
     clearTimeout(timer);
+    timer = undefined;
     place = null;
     card.hide();
   };
@@ -79,12 +96,17 @@ export function setUpComments(
     if (last && place) card.show(last, place);
     else card.hide();
   };
+  const read = () => {
+    timer = undefined;
+    const range = selectedRange();
+    place = range && placeOfRange(document, range);
+    report(range);
+  };
   const settle = () => {
     clearTimeout(timer);
     if (isPressed) return;
     timer = setTimeout(() => {
-      const range = selectedRange();
-      place = range && placeOfRange(document, range);
+      read();
       showCard();
     }, SELECTION_SETTLE_MS);
   };
@@ -122,7 +144,11 @@ export function setUpComments(
     },
     true,
   );
-  window.addEventListener("blur", dismiss);
+  window.addEventListener("blur", () => {
+    // 選んですぐにチャットへ移っても、選んだ文章を添える
+    if (timer !== undefined) read();
+    dismiss();
+  });
   document.addEventListener("scroll", showCard, {
     passive: true,
     capture: true,
@@ -195,6 +221,7 @@ export function setUpComments(
   });
 
   return {
+    setTheme: card.setTheme,
     setThreads(next, chosen) {
       active = chosen;
       if (JSON.stringify(next) === JSON.stringify(threads)) {

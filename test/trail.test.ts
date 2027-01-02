@@ -145,3 +145,31 @@ test("長すぎる場所は、検索の文字、文書の中の場所の順に�
   expect(place().path).toBe("/100% & +1.md");
   expect(place().at).toBeUndefined();
 });
+
+test("Claude が開いた場所の印を、読み直しても戻っても保つ", async () => {
+  const { trail, entries, onReturn, go, place } = setUp();
+  trail.amend({ path: "/claude.md", pointed: true });
+  expect(place().pointed).toBe(true);
+  const reloaded = new Trail({
+    write: vi.fn(),
+    reading: () => null,
+    onReturn,
+  });
+  reloaded.start(entries[0] ?? "");
+  expect(reloaded.step.pointed).toBe(true);
+  trail.move({ path: "/b.md", pointed: false });
+  expect(place().pointed).toBeUndefined();
+  await go(-1);
+  expect(onReturn.mock.lastCall?.[1].pointed).toBe(true);
+  await go(1);
+  expect(onReturn.mock.lastCall?.[1].pointed).toBe(false);
+});
+
+test("同じ場所を利用者が開いたら、印だけを消す", () => {
+  const { trail, entries, place } = setUp();
+  trail.amend({ pointed: true });
+  const { length } = entries;
+  trail.move({ path: "/a.md", pointed: false });
+  expect(entries).toHaveLength(length);
+  expect(place().pointed).toBeUndefined();
+});
