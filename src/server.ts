@@ -30,6 +30,7 @@ export async function startServer(): Promise<void> {
     runtime.readEvents,
     isTakoRunning,
   );
+  void conversations.forgetMessages().catch(console.error);
   const handle = createHandler({
     documents,
     web: await readWebFiles(),

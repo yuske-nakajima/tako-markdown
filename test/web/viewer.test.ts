@@ -35,7 +35,7 @@ async function open(kind: OpenedDocument["kind"]) {
   const key = new URL(frame?.src ?? "").hash.slice(1);
   const select = (key: string) =>
     send({ type: "tako-markdown:selection", selected, key });
-  return { file, key, select };
+  return { file, frame, key, select };
 }
 
 beforeEach(() => {
@@ -44,12 +44,22 @@ beforeEach(() => {
 });
 
 it("HTML の文書では、操作の直後でない選択は受け取らず、前に選んだ文章を外す", async () => {
-  const { file, key, select } = await open("html");
+  const { file, frame, key, select } = await open("html");
+  frame?.focus();
   select(key);
   expect(onSelect).toHaveBeenLastCalledWith(file, null);
   userActivation.isActive = true;
   select(key);
   expect(onSelect).toHaveBeenLastCalledWith(file, selected);
+});
+
+it("HTML の文書では、ペインを操作した直後の選択を受け取らない", async () => {
+  const { file, key, select } = await open("html");
+  const button = document.body.appendChild(document.createElement("button"));
+  button.focus();
+  userActivation.isActive = true;
+  select(key);
+  expect(onSelect).toHaveBeenLastCalledWith(file, null);
 });
 
 it("Markdown では、操作から時間がたっていても選択を受け取る", async () => {

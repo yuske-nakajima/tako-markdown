@@ -382,11 +382,12 @@ async function returnTo(
   if (shown?.path === path) {
     // 一覧だけが変わったときは、読んでいる位置を動かさない
     if (!moved) return;
-    if (!to.pointed) viewing.work();
     // ファイルが消えていても、出ている文書の中は移れる
     latest += 1;
     const current = latest;
     await viewer.show(shown).catch(() => {});
+    // 読み込み中の文書に戻ったときは、出るまで、前の文書が出ている
+    if (!to.pointed && viewer.reading?.path === path) viewing.work();
     if (current === latest)
       await viewer.returnTo(shown, to.at, top).catch(() => {});
     return;

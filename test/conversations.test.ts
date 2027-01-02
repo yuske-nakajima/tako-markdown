@@ -146,6 +146,39 @@ describe("Conversations", () => {
     expect(await stateOf()).toBe("working");
   });
 
+  it("イベントが届かない会話でも、残っていた文を消し、待っている許可は残す", async () => {
+    const file = path.join(root, "conversations/s9.json");
+    const broken = path.join(root, "conversations/s8.json");
+    await mkdir(path.dirname(file), { recursive: true });
+    const cursor = { instance: "t1", url: "http://127.0.0.1:1", seq: 1 };
+    const waiting = { kind: "tool", id: "u1", state: "waiting" };
+    await writeFile(
+      file,
+      JSON.stringify({
+        version: 1,
+        cursor,
+        isWorking: true,
+        entries: [{ kind: "user", at: 1, text: "secret" }, waiting],
+      }),
+    );
+    await writeFile(broken, "{");
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await conversations.forgetMessages();
+    expect(error).toHaveBeenCalledOnce();
+    error.mockRestore();
+    expect(JSON.parse(await readFile(file, "utf8"))).toEqual({
+      version: 1,
+      cursor,
+      isWorking: true,
+      entries: [waiting],
+    });
+    expect(await readFile(broken, "utf8")).toBe("{");
+  });
+
+  it("会話の記録がまだなくても、文を消す処理は失敗しない", async () => {
+    await expect(conversations.forgetMessages()).resolves.toBeUndefined();
+  });
+
   it("会話の文を残さず、残っていた文も消す", async () => {
     await conversations.link(KEY, "s1");
     const file = path.join(root, "conversations/s1.json");

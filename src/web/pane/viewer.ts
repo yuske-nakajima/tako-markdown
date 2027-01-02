@@ -345,11 +345,13 @@ export class Viewer {
    * 届いた選択が、利用者のものか。
    * 長く引きずると、選び終わる前に操作の直後ではなくなる。Markdown では、文書のスクリプトが動かないので、
    * 枠が別のページへ移っていないことだけを確かめる。
+   * HTML の文書のスクリプトは選択を偽れるので、ペインのボタンではなく、文書の中を操作した直後だけ受ける。
    */
   #isChosen(loaded: Loaded, key: string): boolean {
     return loaded.document.kind === "markdown"
       ? key === loaded.key
-      : navigator.userActivation.isActive;
+      : navigator.userActivation.isActive &&
+          window.document.activeElement === loaded.frame;
   }
 
   #receive(event: MessageEvent): void {

@@ -55,7 +55,7 @@ export interface CommentsHost {
   /** コメントのある文書の一覧が変わったとき。 */
   onFiles(files: CommentedFile[]): void;
   onOpen(): void;
-  /** 出している文書の、会話を始めたことのあるフォルダーが変わったとき。 */
+  /** 文書の、会話を始めたことのあるフォルダーを読んだとき。 */
   onFolder(path: string, folder: string | null): void;
 }
 

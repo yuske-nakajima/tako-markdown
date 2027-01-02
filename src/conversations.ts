@@ -1,4 +1,4 @@
-import { stat, unlink } from "node:fs/promises";
+import { readdir, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import type {
   PluginEvent,
@@ -134,6 +134,25 @@ export class Conversations {
   watch(listener: () => void): () => void {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
+  }
+
+  /** 版 1 の記録に残る会話の文を消す。文を見る画面はなく、次のイベントが届かない会話では残り続ける。 */
+  async forgetMessages(): Promise<void> {
+    const names = await readdir(this.#directory).catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+        return [];
+      },
+    );
+    for (const name of names) {
+      const session = path.basename(name, ".json");
+      if (!name.endsWith(".json") || !isSessionId(session)) continue;
+      await this.#log(session)
+        .update((data) => {
+          data.entries = data.entries.filter(isWaiting);
+        })
+        .catch(console.error);
+    }
   }
 
   /** 文書の会話に送る文に、送り先を添える。 */
