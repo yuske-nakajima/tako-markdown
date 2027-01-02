@@ -119,11 +119,18 @@ describe("一覧", () => {
     expect(JSON.parse(last).workspaces.at(-1).name).toBe(`${BACKUP_LIMIT + 3}`);
   });
 
-  it("同じ時刻に続けて書いても、控えを書いた順に並べ、古いものから消す", async () => {
-    vi.useFakeTimers({ toFake: ["Date"], now: 1_800_000_000_000 });
+  it.each([
+    ["同じ時刻に続けて書いても", 0],
+    ["書くたびに時計が戻っても", -60_000],
+  ])("%s、控えを書いた順に並べ、古いものから消す", async (_, step) => {
+    const start = 1_800_000_000_000;
+    vi.useFakeTimers({ toFake: ["Date"], now: start });
     try {
-      for (let index = 0; index < BACKUP_LIMIT + 5; index += 1)
-        await store.create(`${index}`);
+      for (let index = 0; index < BACKUP_LIMIT + 5; index += 1) {
+        vi.setSystemTime(start + index * step);
+        // 画面のサーバーと MCP は、別々のプロセスから書く
+        await new WorkspaceStore(data).create(`${index}`);
+      }
     } finally {
       vi.useRealTimers();
     }
