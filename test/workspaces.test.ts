@@ -10,7 +10,7 @@ import {
 } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { locateAnchor } from "../src/anchor.js";
 import { BACKUP_LIMIT } from "../src/backups.js";
 import { anchorForQuote, readDocumentText } from "../src/document-text.js";
@@ -117,6 +117,29 @@ describe("一覧", () => {
       "utf8",
     );
     expect(JSON.parse(last).workspaces.at(-1).name).toBe(`${BACKUP_LIMIT + 3}`);
+  });
+
+  it("同じ時刻に続けて書いても、控えを書いた順に並べ、古いものから消す", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: 1_800_000_000_000 });
+    try {
+      for (let index = 0; index < BACKUP_LIMIT + 5; index += 1)
+        await store.create(`${index}`);
+    } finally {
+      vi.useRealTimers();
+    }
+    const directory = path.join(data, "backups");
+    const kept = (await readdir(directory)).sort();
+    const names = await Promise.all(
+      kept.map(
+        async (file) =>
+          JSON.parse(
+            await readFile(path.join(directory, file), "utf8"),
+          ).workspaces.at(-1).name,
+      ),
+    );
+    expect(names).toEqual(
+      Array.from({ length: BACKUP_LIMIT }, (_, index) => `${index + 4}`),
+    );
   });
 
   it("壊れた一覧を、空の一覧で上書きしない", async () => {
